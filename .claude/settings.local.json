@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(where cmake *)",
+      "Read(//c/Program Files/CMake/bin/**)",
+      "Read(//c/Program Files \\\\\\(x86\\\\\\)/CMake/bin/**)",
+      "Read(//d/AAA_Game_XueXiBan/download/softwares/CMake/bin/**)",
+      "Read(//c/mingw64/bin/**)",
+      "Bash(pacman -Q cmake)",
+      "Bash(ls \"D:/AAA_Game_XueXiBan/VS2026/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe\" 2>&1)",
+      "Read(//d/AAA_Game_XueXiBan/VS2026/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/**)"
+    ]
+  }
+}
