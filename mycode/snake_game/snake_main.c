@@ -213,6 +213,7 @@ static void game_tick_cb(lv_timer_t *timer)
     /* 检查游戏结束 */
     if (!player->alive || g_world.phase == GAME_STATE_GAME_OVER) {
         handle_game_over();
+        return;  /* 游戏结束，不再执行后续的 update_hud 等操作 */
     }
 
     update_hud();

@@ -456,19 +456,30 @@ static void ui_create_lobby_screen(void)
 
 /* ==================== 游戏结束回调 (来自snake_main) ==================== */
 
+/**
+ * @brief 延迟执行游戏清理和界面切换 (避免在timer回调中删除自身)
+ */
+static void deferred_game_over_cleanup(lv_timer_t *t)
+{
+    (void)t;
+    snake_game_stop();
+    screen_cleanup(g_game_screen);
+    g_game_screen = NULL;
+    ui_show_game_over(g_logged_in_user, g_final_score, g_final_length);
+
+    /* 删除自身 (这不是当前正在执行的timer) */
+    lv_timer_delete(t);
+}
+
 static void on_game_over(uint32_t score, uint32_t length)
 {
     g_final_score = score;
     g_final_length = length;
 
-    /* 停止游戏 */
-    snake_game_stop();
-
-    /* 保存统计 */
+    /* 保存统计 (文件IO，在当前timer回调中安全) */
     if (g_logged_in_user[0] != '\0') {
         file_account_update_stats(g_logged_in_user, score, false);
 
-        /* 保存历史记录 */
         history_record_t rec;
         memset(&rec, 0, sizeof(rec));
         rec.timestamp = (uint32_t)time(NULL);
@@ -480,10 +491,11 @@ static void on_game_over(uint32_t score, uint32_t length)
         file_history_add(&rec);
     }
 
-    /* 切换到结算界面 */
-    screen_cleanup(g_game_screen);
-    g_game_screen = NULL;
-    ui_show_game_over(g_logged_in_user, score, length);
+    /* ★ 延迟到下一帧执行清理和界面切换
+     * 因为 on_game_over 是从 game_tick_cb (LVGL timer) 中调用的，
+     * 如果在这里直接调用 snake_game_stop() 会删除当前正在执行的timer，
+     * 导致 LVGL 内部状态混乱 → 程序卡死。 */
+    lv_timer_create(deferred_game_over_cleanup, 1, NULL);
 }
 
 /* ==================== 游戏屏幕 ==================== */
