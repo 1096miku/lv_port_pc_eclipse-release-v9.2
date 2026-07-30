@@ -5,6 +5,11 @@
  * 直接使用SDL_GetKeyboardState()读取键盘状态。
  * WASD 和 方向键 均可控制蛇的方向。
  *
+ * 关键设计：锁存方向（Latched Direction）
+ * - input_poll() 每16ms检测"刚按下"的边沿触发，锁存方向
+ * - game_tick每150ms读取锁存的方向，保证快速点击不丢失
+ * - 这解决了"按下-释放-下一tick才检测"导致的延迟问题
+ *
  * 按键映射:
  *   W / ↑  → INPUT_UP
  *   S / ↓  → INPUT_DOWN
@@ -23,8 +28,10 @@
 #endif
 
 /* ==================== 静态变量 ==================== */
-static bool curr_state[INPUT_COUNT];   /* 当前帧按键状态 */
-static bool prev_state[INPUT_COUNT];   /* 上一帧按键状态 */
+static bool curr_state[INPUT_COUNT];     /* 当前帧按键状态 */
+static bool prev_state[INPUT_COUNT];     /* 上一帧按键状态 */
+static direction_t g_latched_dir;        /* 锁存的方向（保持到被读取） */
+static bool g_ever_pressed;              /* 是否曾经按过方向键 */
 
 /* ==================== 公开API实现 ==================== */
 
@@ -32,6 +39,8 @@ void input_init(void)
 {
     memset(curr_state, 0, sizeof(curr_state));
     memset(prev_state, 0, sizeof(prev_state));
+    g_latched_dir = DIR_NONE;
+    g_ever_pressed = false;
 }
 
 void input_poll(void)
@@ -48,6 +57,12 @@ void input_poll(void)
     curr_state[INPUT_LEFT]  = kb[SDL_SCANCODE_A]     || kb[SDL_SCANCODE_LEFT];
     curr_state[INPUT_RIGHT] = kb[SDL_SCANCODE_D]     || kb[SDL_SCANCODE_RIGHT];
     curr_state[INPUT_PAUSE] = kb[SDL_SCANCODE_ESCAPE];
+
+    /* ★ 边沿触发锁存方向：只在"刚按下"时更新，防止快速点击丢失 */
+    if (input_was_just_pressed(INPUT_UP))    { g_latched_dir = DIR_UP;    g_ever_pressed = true; }
+    if (input_was_just_pressed(INPUT_DOWN))  { g_latched_dir = DIR_DOWN;  g_ever_pressed = true; }
+    if (input_was_just_pressed(INPUT_LEFT))  { g_latched_dir = DIR_LEFT;  g_ever_pressed = true; }
+    if (input_was_just_pressed(INPUT_RIGHT)) { g_latched_dir = DIR_RIGHT; g_ever_pressed = true; }
 }
 
 bool input_is_pressed(input_action_t action)
@@ -64,12 +79,15 @@ bool input_was_just_pressed(input_action_t action)
 
 direction_t input_get_direction(void)
 {
-    /* 优先级: 最后按下的方向优先（通过curr_state直接读取） */
-    /* 如果同时按了多个方向: 上 > 下 > 左 > 右（优先级） */
-    if (curr_state[INPUT_UP])    return DIR_UP;
-    if (curr_state[INPUT_DOWN])  return DIR_DOWN;
-    if (curr_state[INPUT_LEFT])  return DIR_LEFT;
-    if (curr_state[INPUT_RIGHT]) return DIR_RIGHT;
+    return g_latched_dir;
+}
 
-    return DIR_NONE;
+bool input_has_ever_pressed(void)
+{
+    return g_ever_pressed;
+}
+
+void input_reset_direction(void)
+{
+    g_latched_dir = DIR_NONE;
 }

@@ -3,7 +3,8 @@
  * @brief 输入处理模块 - WASD + 箭头键双控制
  *
  * 使用SDL_GetKeyboardState()直接读取键盘状态，不依赖LVGL的indev。
- * 支持WASD和方向键作为方向控制，两个按键组可同时使用。
+ * 采用锁存方向机制：input_poll()每16ms检测边沿触发并锁存，
+ * game_tick每150ms读取锁存方向——保证快速点击不丢失。
  */
 
 #ifndef INPUT_HANDLER_H
@@ -20,8 +21,8 @@
 void input_init(void);
 
 /**
- * @brief 轮询键盘状态（每帧调用一次）
- *        更新内部按键状态，检测按键按下/释放
+ * @brief 轮询键盘状态（建议每16ms调用一次）
+ *        更新内部按键状态，检测边沿触发并锁存方向
  */
 void input_poll(void);
 
@@ -34,16 +35,27 @@ bool input_is_pressed(input_action_t action);
 
 /**
  * @brief 检查某个动作是否刚被按下（边沿触发，只触发一次）
- *        适用于需要单次响应的操作（如暂停）
  * @param action 动作类型
  * @return true 如果按键在上一帧未按下但当前帧被按下
  */
 bool input_was_just_pressed(input_action_t action);
 
 /**
- * @brief 将输入动作转换为游戏方向
+ * @brief 获取锁存的方向（保持最后一次按键方向直到被reset）
+ *        解决了长按检测延迟和快速点击丢失的问题
  * @return 方向值，如果没有方向输入则返回DIR_NONE
  */
 direction_t input_get_direction(void);
+
+/**
+ * @brief 是否曾经按过任何方向键
+ *        用于判断游戏是否应该开始（等待首次按键）
+ */
+bool input_has_ever_pressed(void);
+
+/**
+ * @brief 重置锁存方向（游戏tick处理完后调用）
+ */
+void input_reset_direction(void);
 
 #endif /* INPUT_HANDLER_H */

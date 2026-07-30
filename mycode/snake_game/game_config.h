@@ -53,10 +53,11 @@ typedef enum {
 /* ==================== 游戏状态 ==================== */
 typedef enum {
     GAME_STATE_IDLE       = 0,
-    GAME_STATE_COUNTDOWN  = 1,
-    GAME_STATE_PLAYING    = 2,
-    GAME_STATE_PAUSED     = 3,
-    GAME_STATE_GAME_OVER  = 4
+    GAME_STATE_WAITING    = 1,   /* 等待玩家按下方向键 */
+    GAME_STATE_COUNTDOWN  = 2,   /* 倒计时3秒 */
+    GAME_STATE_PLAYING    = 3,
+    GAME_STATE_PAUSED     = 4,
+    GAME_STATE_GAME_OVER  = 5
 } game_phase_t;
 
 /* ==================== 坐标结构 ==================== */

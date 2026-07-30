@@ -78,7 +78,9 @@ static void update_hud(void)
              player->score, player->length);
     lv_label_set_text(g_score_label, buf);
 
-    if (g_world.phase == GAME_STATE_PLAYING) {
+    if (g_world.phase == GAME_STATE_WAITING) {
+        lv_label_set_text(g_status_label, "Press WASD/Arrow to start");
+    } else if (g_world.phase == GAME_STATE_PLAYING) {
         lv_label_set_text(g_status_label, "Playing");
     } else if (g_world.phase == GAME_STATE_COUNTDOWN) {
         snprintf(buf, sizeof(buf), "Starting in %lu...",
@@ -106,14 +108,17 @@ static void start_new_game(void)
     /* 生成食物 */
     game_spawn_food(&g_world);
 
-    /* 倒计时开始 */
-    g_world.phase = GAME_STATE_COUNTDOWN;
+    /* 等待玩家按下方向键才开始 */
+    g_world.phase = GAME_STATE_WAITING;
     g_world.countdown_ticks = 3;
+
+    /* 重置输入状态（清除上一次游戏的锁存方向） */
+    input_reset_direction();
 
     /* 强制全量重绘 */
     render_force_full_redraw(&g_renderer);
 
-    lv_label_set_text(g_hint_label, "WASD/Arrows to move");
+    lv_label_set_text(g_hint_label, "Press direction key to start...");
 
     g_running = true;
 }
@@ -139,6 +144,24 @@ static void game_tick_cb(lv_timer_t *timer)
 
     if (!g_running) return;
 
+    /* ★ 等待首次按键：蛇不动，等玩家按下方向键 */
+    if (g_world.phase == GAME_STATE_WAITING) {
+        direction_t dir = input_get_direction();
+        if (dir != DIR_NONE) {
+            /* 玩家按下方向键 → 设置初始方向并开始倒计时 */
+            snake_t *player = &g_world.snakes[0];
+            game_set_direction(player, dir);
+            /* 立即应用方向（跳过缓冲机制，直接设dir） */
+            player->dir = dir;
+            player->next_dir = dir;
+            g_world.phase = GAME_STATE_COUNTDOWN;
+            g_world.countdown_ticks = 3;
+            lv_label_set_text(g_hint_label, "WASD/Arrows to move");
+        }
+        /* 仍然渲染（让玩家看到蛇和食物的初始位置） */
+        return;
+    }
+
     /* 倒计时阶段 */
     if (g_world.phase == GAME_STATE_COUNTDOWN) {
         g_world.countdown_ticks--;
@@ -151,10 +174,9 @@ static void game_tick_cb(lv_timer_t *timer)
 
     if (g_world.phase != GAME_STATE_PLAYING) return;
 
-    /* 记录移动前的蛇身位置（用于脏标记） */
     snake_t *player = &g_world.snakes[0];
 
-    /* 读取输入，设置方向 */
+    /* 读取锁存方向（通过input_poll的边沿触发确保快速点击不丢失） */
     direction_t dir = input_get_direction();
     if (dir != DIR_NONE) {
         game_set_direction(player, dir);
@@ -214,16 +236,18 @@ static void input_cb(lv_timer_t *timer)
     /* 轮询输入 */
     input_poll();
 
-    /* 暂停/继续 */
+    /* 暂停/继续（仅在游戏进行中有效） */
     if (input_was_just_pressed(INPUT_PAUSE)) {
         if (g_world.phase == GAME_STATE_PLAYING) {
             g_world.phase = GAME_STATE_PAUSED;
             lv_label_set_text(g_status_label, "PAUSED");
+            update_hud();
         } else if (g_world.phase == GAME_STATE_PAUSED) {
             g_world.phase = GAME_STATE_PLAYING;
             lv_label_set_text(g_status_label, "Playing");
+            update_hud();
         }
-        update_hud();
+        /* WAITING/COUNTDOWN/GAME_OVER阶段不响应暂停 */
     }
 
     /* 游戏结束后按空格重新开始 */
