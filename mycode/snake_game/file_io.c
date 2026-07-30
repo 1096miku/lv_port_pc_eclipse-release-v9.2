@@ -100,23 +100,28 @@ static bool crc32_verify(FILE *f)
     return computed == stored_crc;
 }
 
-static bool crc32_write_to_file(FILE *f)
+/**
+ * @brief 将CRC写入文件。假设文件尾部4字节为旧CRC（或垃圾），将其覆盖。
+ * @param f        已打开的文件
+ * @param data_size 有效数据的字节数（不含旧CRC）
+ */
+static bool crc32_overwrite_tail_crc(FILE *f, long data_size)
 {
-    long pos = ftell(f);
-    if (pos <= 0) return false;
+    if (data_size <= 0) return false;
 
-    uint8_t *buf = (uint8_t *)malloc((size_t)pos);
+    uint8_t *buf = (uint8_t *)malloc((size_t)data_size);
     if (!buf) return false;
 
     fseek(f, 0, SEEK_SET);
-    if (fread(buf, 1, (size_t)pos, f) != (size_t)pos) {
+    if (fread(buf, 1, (size_t)data_size, f) != (size_t)data_size) {
         free(buf); return false;
     }
 
-    uint32_t crc = crc32_compute(buf, (size_t)pos);
+    uint32_t crc = crc32_compute(buf, (size_t)data_size);
     free(buf);
 
-    fseek(f, 0, SEEK_END);
+    /* 在 data_size 位置写入新CRC（覆盖旧CRC或追加） */
+    fseek(f, data_size, SEEK_SET);
     return fwrite(&crc, sizeof(crc), 1, f) == 1;
 }
 
@@ -153,7 +158,7 @@ bool file_accounts_init(void)
     header.next_user_id = 1;
 
     fwrite(&header, sizeof(header), 1, f);
-    bool ok = crc32_write_to_file(f);
+    bool ok = crc32_overwrite_tail_crc(f, (long)sizeof(accounts_header_t));
     fclose(f);
     return ok;
 }
@@ -216,7 +221,8 @@ bool file_account_register(const char *username, const char *password)
     fseek(f, 0, SEEK_SET);
     fwrite(&header, sizeof(header), 1, f);
 
-    bool ok = crc32_write_to_file(f);
+    long data_size = (long)(sizeof(accounts_header_t) + header.record_count * sizeof(account_record_t));
+    bool ok = crc32_overwrite_tail_crc(f, data_size);
     fclose(f);
     return ok;
 }
@@ -248,7 +254,11 @@ bool file_account_login(const char *username, const char *password,
             rec.last_login = (uint32_t)time(NULL);
             fseek(f, rec_offset, SEEK_SET);
             fwrite(&rec, sizeof(rec), 1, f);
-            crc32_write_to_file(f);
+
+            /* CRC: 文件尾4字节为旧CRC，需用新CRC覆盖 */
+            fseek(f, 0, SEEK_END);
+            long file_sz = ftell(f);
+            crc32_overwrite_tail_crc(f, file_sz - 4);
 
             if (out_record) memcpy(out_record, &rec, sizeof(rec));
             fclose(f);
@@ -287,7 +297,11 @@ bool file_account_update_stats(const char *username, uint32_t score, bool is_win
 
             fseek(f, rec_offset, SEEK_SET);
             fwrite(&rec, sizeof(rec), 1, f);
-            crc32_write_to_file(f);
+
+            /* CRC: 文件尾4字节为旧CRC，需用新CRC覆盖 */
+            fseek(f, 0, SEEK_END);
+            long file_sz = ftell(f);
+            crc32_overwrite_tail_crc(f, file_sz - 4);
             fclose(f);
             return true;
         }
@@ -369,7 +383,7 @@ bool file_history_init(void)
     header.version = 1;
 
     fwrite(&header, sizeof(header), 1, f);
-    bool ok = crc32_write_to_file(f);
+    bool ok = crc32_overwrite_tail_crc(f, (long)sizeof(history_header_t));
     fclose(f);
     return ok;
 }
@@ -403,7 +417,8 @@ bool file_history_add(const history_record_t *record)
     fseek(f, 0, SEEK_SET);
     fwrite(&header, sizeof(header), 1, f);
 
-    bool ok = crc32_write_to_file(f);
+    long data_size = (long)(sizeof(history_header_t) + header.record_count * sizeof(history_record_t));
+    bool ok = crc32_overwrite_tail_crc(f, data_size);
     fclose(f);
     return ok;
 }
