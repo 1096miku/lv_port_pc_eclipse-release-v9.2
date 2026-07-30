@@ -14,11 +14,6 @@
 #include <stdlib.h>
 #include <time.h>
 
-/* Access SDL for SPACE key detection in game over */
-#if LV_USE_SDL
-#include "lvgl/src/drivers/sdl/lv_sdl_private.h"
-#endif
-
 /* ==================== 静态变量 ==================== */
 static game_world_t    g_world;          /* 游戏世界 */
 static game_renderer_t g_renderer;       /* 渲染器 */
@@ -29,6 +24,7 @@ static lv_obj_t       *g_score_label;    /* 分数显示 */
 static lv_obj_t       *g_status_label;   /* 状态显示 */
 static lv_obj_t       *g_hint_label;     /* 提示文字 */
 static bool            g_running = false; /* 运行标志 */
+static snake_game_over_cb_t g_game_over_cb = NULL; /* 游戏结束回调 */
 
 /* ==================== 前向声明 ==================== */
 static void game_tick_cb(lv_timer_t *timer);
@@ -127,13 +123,14 @@ static void handle_game_over(void)
 {
     g_running = false;
 
-    char buf[64];
     const snake_t *player = &g_world.snakes[0];
-    snprintf(buf, sizeof(buf),
-             "GAME OVER! Score: %u  Press SPACE to restart",
-             player->score);
     lv_label_set_text(g_status_label, "GAME OVER");
     lv_label_set_text(g_hint_label, "SPACE: Restart  ESC: Quit");
+
+    /* 通知UI层 */
+    if (g_game_over_cb) {
+        g_game_over_cb(player->score, player->length);
+    }
 }
 
 /* ==================== 定时器回调 ==================== */
@@ -250,13 +247,6 @@ static void input_cb(lv_timer_t *timer)
         /* WAITING/COUNTDOWN/GAME_OVER阶段不响应暂停 */
     }
 
-    /* 游戏结束后按空格重新开始 */
-    if (g_world.phase == GAME_STATE_GAME_OVER) {
-        const uint8_t *kb = SDL_GetKeyboardState(NULL);
-        if (kb[SDL_SCANCODE_SPACE]) {
-            start_new_game();
-        }
-    }
 }
 
 /* ==================== 公开API ==================== */
@@ -292,6 +282,11 @@ void snake_game_start(lv_obj_t *parent)
     start_new_game();
 
     LV_LOG_USER("Snake game started!");
+}
+
+void snake_set_game_over_callback(snake_game_over_cb_t cb)
+{
+    g_game_over_cb = cb;
 }
 
 void snake_game_stop(void)

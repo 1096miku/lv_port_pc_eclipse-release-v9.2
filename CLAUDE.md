@@ -570,9 +570,10 @@ void server_run(server_t* s) {
 // 用户账户结构
 typedef struct {
     char username[32];
-    char password_hash[64];  // SHA256哈希
-    char salt[16];           // 盐值
-    uint32_t register_time;  // Unix时间戳
+    char password[32];       // 明文密码（学习项目）
+    uint32_t user_id;
+    uint32_t created_at;     // Unix时间戳
+    uint32_t last_login;
     uint32_t total_games;
     uint32_t total_score;
     uint32_t highest_score;
@@ -580,12 +581,14 @@ typedef struct {
 
 // 游戏历史记录
 typedef struct {
-    char username[32];
+    uint32_t game_id;
     uint32_t timestamp;
-    uint32_t score;
-    uint16_t snake_length;
     uint8_t  player_count;   // 对战人数
-    uint16_t duration_sec;   // 游戏时长
+    char     usernames[4][32];
+    uint32_t scores[4];
+    uint32_t snake_lengths[4];
+    uint16_t duration_sec;
+    uint8_t  winner_idx;
 } game_record_t;
 
 // API
@@ -597,18 +600,15 @@ bool     file_account_update_stats(const char* username, uint32_t score, bool is
 
 // 历史记录
 bool     file_history_add(const game_record_t* record);
-int      file_history_get_top(uint32_t top_n, game_record_t* out_records);
-int      file_history_get_by_user(const char* username, game_record_t* out_records, int max);
+int      file_history_get(const char* username, game_record_t* out_records, int max);
+
+// 排行榜
+int      file_account_get_ranking(ranking_entry_t* out_entries, int max_entries);
 
 // 配置管理
-bool     file_config_load(const char* filename);
-bool     file_config_save(const char* filename);
-const char* file_config_get(const char* key);
-void     file_config_set(const char* key, const char* value);
-
-// 密码工具
-void     crypto_hash_password(const char* password, const char* salt, char* out_hash);
-void     crypto_generate_salt(char* out_salt);
+bool     file_config_load(app_config_t* cfg);
+bool     file_config_save(const app_config_t* cfg);
+void     file_config_default(app_config_t* cfg);
 ```
 
 ### 5.7 UI Screens（界面模块）
@@ -895,9 +895,9 @@ static void game_timer_cb(lv_timer_t* timer) {
 
 | 类型 | 值 | 方向 | 数据体 | 说明 |
 |------|----|------|--------|------|
-| MSG_LOGIN_REQ | 0x01 | C→S | username[32] + password_hash[64] | 登录 |
+| MSG_LOGIN_REQ | 0x01 | C→S | username[32] + password[32] | 登录 |
 | MSG_LOGIN_RESP | 0x02 | S→C | success[1] + player_id[1] + msg[] | 登录结果 |
-| MSG_REGISTER_REQ | 0x03 | C→S | username[32] + password_hash[64] | 注册 |
+| MSG_REGISTER_REQ | 0x03 | C→S | username[32] + password[32] | 注册 |
 | MSG_REGISTER_RESP | 0x04 | S→C | success[1] + msg[] | 注册结果 |
 | MSG_GAME_STATE | 0x05 | S→C | 序列化的game_state_t | 全量状态 |
 | MSG_DIRECTION | 0x06 | C→S | direction[1] | 方向变更 |
@@ -946,33 +946,31 @@ static void game_timer_cb(lv_timer_t* timer) {
 │   [8-11]  Next user_id (uint32_t)                │
 │   [12-31] Reserved                               │
 ├──────────────────────────────────────────────────┤
-│ Offset 32: Record 0 (80 bytes)                   │
-│   username[32], password_hash[32],               │
+│ Offset 32: Record 0 (96 bytes)                   │
+│   username[32], password[32],                     │
 │   user_id[4], created_at[4], last_login[4],      │
 │   total_games[4], total_score[4],                │
-│   highest_score[4], flags[1], reserved[15]       │
+│   highest_score[4], flags[1], reserved[7]        │
 ├──────────────────────────────────────────────────┤
-│ Offset 112: Record 1 (80 bytes)                  │
+│ Offset 128: Record 1 (96 bytes)                  │
 │   ...                                            │
 ├──────────────────────────────────────────────────┤
 │ 文件末尾4字节: CRC32 of entire file (不含自身)     │
 └──────────────────────────────────────────────────┘
 ```
 
-每条记录80字节，使用 `__attribute__((packed))` 确保结构体紧凑且跨平台一致。
-文件最大支持约65,000条记录（~5MB），对于学习项目完全足够。
+每条记录96字节，使用 `__attribute__((packed))` 确保结构体紧凑且跨平台一致。
+文件最大支持约65,000条记录（~6MB），对于学习项目完全足够。
 
 **编译时验证**:
 ```c
-_Static_assert(sizeof(account_record_t) == 80, "account_record_t size mismatch");
+_Static_assert(sizeof(account_record_t) == 96, "account_record_t size mismatch");
 ```
 
 **密码存储**:
-- 使用 SHA256(password + salt) 哈希存储
-- 不在文件中存储明文密码
-- 盐值随机生成，每用户独立
-- SHA256实现：使用公共域 `sha256.c`（约200行纯C代码，无依赖）
-- 登录流程：接收密码 → 加盐哈希 → 与存储的hash比对
+- 明文存储（学习项目，简化实现）
+- 不涉及加密/哈希算法
+- 登录流程：直接比对明文密码
 
 ### 9.2 历史记录文件 (`history.dat`)
 
@@ -1129,9 +1127,11 @@ lv_port_pc_eclipse-release-v9.2/
 
 | 方案 | 安全性 | 复杂度 | 选择 |
 |------|--------|--------|:---:|
-| 明文存储 | 无 | 最低 | ❌ |
-| **SHA256 + Salt** | 中等 | 低 | ✅ |
-| bcrypt/scrypt | 高 | 中等 | 备选 |
+| **明文存储** | 无 | 最低 | ✅ |
+| SHA256 + Salt | 中等 | 低 | 备选 |
+| bcrypt/scrypt | 高 | 中等 | ❌ |
+
+**选择理由**: 本项目为学习项目，专注于文件IO、并发编程、网络编程三大技术。密码明文存储简化实现，让文件IO模块的设计和调试更加直观。
 
 ---
 
@@ -1147,7 +1147,6 @@ lv_port_pc_eclipse-release-v9.2/
 
 ### 阶段2: 文件IO (1天)
 - [ ] 实现 `file_io` 模块 (账户注册/登录/历史记录)
-- [ ] 实现密码哈希 (SHA256 + Salt)
 - [ ] 实现配置文件读写
 - [ ] **验证**: 可注册账号、登录、查看历史记录
 
@@ -1216,7 +1215,6 @@ add_executable(snake_server
     mycode/snake_game/game_core.c
     mycode/snake_game/network_server.c
     mycode/snake_game/file_io.c
-    mycode/snake_game/sha256.c
 )
 target_compile_definitions(snake_server PRIVATE IS_SERVER_BUILD)
 target_compile_options(snake_server PRIVATE -Wall -Wextra -O2)
@@ -1322,7 +1320,6 @@ server_port = 8848
 - Beej's Socket指南: https://beej.us/guide/bgnet/
 - epoll 手册: `man 7 epoll` (Linux)
 - epoll 边缘触发详解: https://linux.die.net/man/7/epoll
-- SHA256 C实现参考: https://github.com/B-Con/crypto-algorithms
 
 ---
 

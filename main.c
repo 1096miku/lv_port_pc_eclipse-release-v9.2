@@ -12,7 +12,7 @@
 #include "lvgl/lvgl.h"
 #include "lvgl/examples/lv_examples.h"
 #include "lvgl/demos/lv_demos.h"
-#include "snake_game/snake_main.h"
+#include "snake_game/ui_screens.h"
 
   /*********************
    *      DEFINES
@@ -69,11 +69,13 @@ int main(int argc, char** argv) {
     /*Initialize the display, and the input devices*/
     hal_init(800, 480);
 
-    /* Run Snake game */
+    /* Run Snake game with full UI flow */
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, LV_PART_MAIN);
-    snake_game_start(scr);
+
+    ui_init(scr);
+    ui_show_login();
 
     /*To hide the memory and performance indicators in the corners
      *disable `LV_USE_MEM_MONITOR` and `LV_USE_PERF_MONITOR` in `lv_conf.h`*/
