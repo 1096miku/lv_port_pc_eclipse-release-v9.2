@@ -31,7 +31,7 @@ add_executable(main main.c mouse_cursor_icon.c ${MY_SRC})
 target_include_directories(main PRIVATE ${PROJECT_SOURCE_DIR}/mycode)
 
 target_compile_definitions(main PRIVATE LV_CONF_INCLUDE_SIMPLE)
-target_link_libraries(main lvgl lvgl::examples lvgl::demos lvgl::thorvg ${SDL2_LIBRARIES} m pthread)
+target_link_libraries(main lvgl lvgl::examples lvgl::demos lvgl::thorvg ${SDL2_LIBRARIES} m pthread ws2_32)
 add_custom_target (run COMMAND ${EXECUTABLE_OUTPUT_PATH}/main DEPENDS main)
 
 if(LV_USE_DRAW_SDL)
@@ -98,4 +98,22 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 
     # target_compile_options(main PRIVATE -fsanitize=address,leak,undefined)
     # target_link_options(main PRIVATE -fsanitize=address,leak,undefined)
+endif()
+
+# ==================== 独立服务端 (Linux, 无LVGL/SDL2依赖) ====================
+if(UNIX AND NOT APPLE)
+    add_executable(snake_server
+        mycode/snake_game/server_main.c
+        mycode/snake_game/network_server.c
+        mycode/snake_game/game_core.c
+        mycode/snake_game/file_io.c
+        mycode/snake_game/msg_queue.c
+    )
+    target_include_directories(snake_server PRIVATE
+        ${PROJECT_SOURCE_DIR}
+        ${PROJECT_SOURCE_DIR}/mycode
+        ${PROJECT_SOURCE_DIR}/mycode/snake_game
+    )
+    target_compile_options(snake_server PRIVATE -Wall -Wextra -O2)
+    target_link_libraries(snake_server pthread m)
 endif()

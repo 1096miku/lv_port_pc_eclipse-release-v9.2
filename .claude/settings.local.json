@@ -12,7 +12,13 @@
       "Bash(git add *)",
       "Bash(git commit -m '阶段1完善: 修复输入延迟和初始撞墙问题 *)",
       "Bash(timeout 4 ./main.exe)",
-      "Bash(echo \"Exit: $?\")"
+      "Bash(echo \"Exit: $?\")",
+      "Read(//mingw64/bin/**)",
+      "Read(//c//**)",
+      "Bash(/c/mingw64/bin/gcc.exe -std=c99 -Wall -Wextra -c mycode/snake_game/network_client.c -I. -Imycode -Imycode/snake_game -o build/network_client_test.o)",
+      "Bash(/c/mingw64/bin/gcc.exe -std=c99 -Wall -Wextra -c mycode/snake_game/msg_queue.c -I. -Imycode -Imycode/snake_game -o build/msg_queue_test.o)",
+      "Bash(/c/mingw64/bin/gcc.exe -std=c99 -Wall -Wextra -c mycode/snake_game/game_core.c -I. -Imycode -Imycode/snake_game -o build/game_core_test.o)",
+      "Bash(/c/mingw64/bin/gcc.exe -std=c99 -Wall -Wextra -c mycode/snake_game/file_io.c -I. -Imycode -Imycode/snake_game -o build/file_io_test.o)"
     ]
   }
 }

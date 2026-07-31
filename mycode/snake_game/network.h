@@ -18,6 +18,18 @@
 #include <string.h>
 #include "game_core.h"
 
+/* ==================== 平台Socket类型 ==================== */
+#ifdef _WIN32
+    /* Windows: SOCKET is UINT_PTR (64-bit on Win64), use uintptr_t to match */
+    #include <stdint.h>
+    typedef uintptr_t net_sock_t;
+    #define NET_SOCK_INVALID  ((net_sock_t)(~((uintptr_t)0)))
+#else
+    /* Linux: file descriptor is int */
+    typedef int net_sock_t;
+    #define NET_SOCK_INVALID  ((net_sock_t)(-1))
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
