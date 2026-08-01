@@ -68,6 +68,15 @@ void ui_show_game_over(const char *username, uint32_t score, uint32_t length);
 void ui_show_ranking(void);
 
 /**
+ * @brief 显示联机大厅
+ *
+ * 包含服务端IP输入框 + 连接按钮。连接成功后显示玩家列表和准备按钮。
+ *
+ * @param username 已登录的用户名
+ */
+void ui_show_multiplayer_lobby(const char *username);
+
+/**
  * @brief 设置回调
  */
 void ui_set_login_callback(ui_login_cb_t cb);

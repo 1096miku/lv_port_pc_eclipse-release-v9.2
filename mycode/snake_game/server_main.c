@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <signal.h>
 #include <string.h>
+#include <unistd.h>
 #include "network_server.h"
 
 /* 全局服务端指针 (用于信号处理) */

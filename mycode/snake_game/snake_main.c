@@ -26,6 +26,12 @@ static lv_obj_t       *g_hint_label;     /* 提示文字 */
 static bool            g_running = false; /* 运行标志 */
 static snake_game_over_cb_t g_game_over_cb = NULL; /* 游戏结束回调 */
 
+/* 多人模式状态 */
+static bool               g_multiplayer = false;  /* 是否多人模式 */
+static network_client_t  *g_client = NULL;        /* 网络客户端 */
+static uint8_t            g_my_player_id = 0;     /* 本玩家ID */
+static bool               g_my_dead = false;      /* 本玩家是否已死 (多人) */
+
 /* ==================== 前向声明 ==================== */
 static void game_tick_cb(lv_timer_t *timer);
 static void render_cb(lv_timer_t *timer);
@@ -123,9 +129,25 @@ static void handle_game_over(void)
 {
     g_running = false;
 
-    const snake_t *player = &g_world.snakes[0];
+    /* 多人模式下，本玩家可能是任意ID */
+    const snake_t *player = NULL;
+    if (g_multiplayer) {
+        for (int i = 0; i < g_world.snake_count; i++) {
+            if (g_world.snakes[i].player_id == g_my_player_id) {
+                player = &g_world.snakes[i];
+                break;
+            }
+        }
+        /* 未找到自己的蛇：蛇可能已被服务端移除，用默认值 */
+        static snake_t dummy = {0};
+        if (!player) player = &dummy;
+    } else {
+        player = &g_world.snakes[0];
+    }
+
     lv_label_set_text(g_status_label, "GAME OVER");
-    lv_label_set_text(g_hint_label, "SPACE: Restart  ESC: Quit");
+    lv_label_set_text(g_hint_label, g_multiplayer ? "Back to Lobby" :
+                                                  "SPACE: Restart  ESC: Quit");
 
     /* 通知UI层 */
     if (g_game_over_cb) {
@@ -135,11 +157,74 @@ static void handle_game_over(void)
 
 /* ==================== 定时器回调 ==================== */
 
+/* ==================== 多人模式消息处理 ==================== */
+
+/**
+ * @brief 处理来自服务端的网络消息
+ * @param msg 收到的消息
+ */
+static void handle_network_message(const net_message_t *msg)
+{
+    switch (msg->type) {
+
+    /* 全量游戏状态：反序列化到本地世界并渲染 */
+    case MSG_GAME_STATE: {
+        game_world_t new_world;
+        if (net_deserialize_game_state(msg->data, msg->payload_len, &new_world)) {
+            /* 全量状态到达 → 强制全量重绘 */
+            g_world = new_world;
+            render_force_full_redraw(&g_renderer);
+
+            /* 更新HUD */
+            update_hud();
+        }
+        break;
+    }
+
+    /* 本玩家死亡 */
+    case MSG_SNAKE_DEATH: {
+        const msg_snake_death_t *death = (const msg_snake_death_t *)msg->data;
+        if (death && death->player_id == g_my_player_id) {
+            g_my_dead = true;
+        }
+        break;
+    }
+
+    /* 游戏结束 */
+    case MSG_GAME_START: {
+        /* 游戏开始：重置本地状态 */
+        g_my_dead = false;
+        game_init(&g_world);
+        render_force_full_redraw(&g_renderer);
+        break;
+    }
+
+    default:
+        /* 其他消息 (心跳、玩家加入等) 由UI层处理 */
+        break;
+    }
+}
+
 static void game_tick_cb(lv_timer_t *timer)
 {
     (void)timer;
 
     if (!g_running) return;
+
+    /* ★ 多人模式：游戏逻辑由服务端驱动，本地只处理网络消息 */
+    if (g_multiplayer && g_client) {
+        net_message_t msg;
+        while (msg_queue_try_pop(&g_client->recv_queue, &msg)) {
+            handle_network_message(&msg);
+        }
+
+        /* 检查本玩家是否死亡 */
+        if (g_my_dead) {
+            handle_game_over();
+            return;
+        }
+        return;
+    }
 
     /* ★ 等待首次按键：蛇不动，等玩家按下方向键 */
     if (g_world.phase == GAME_STATE_WAITING) {
@@ -180,15 +265,7 @@ static void game_tick_cb(lv_timer_t *timer)
     }
 
     /* 记录蛇尾位置（移动前） */
-    point_t old_tail;
-    if (player->tail < player->head) {
-        old_tail = player->body[player->tail];
-    } else {
-        /* 环形缓冲区，tail在head之后（较少情况，蛇较短时不会出现） */
-        uint16_t last_idx = (player->head == 0) ?
-                            (SNAKE_MAX_LENGTH - 1) : (player->head - 1);
-        old_tail = player->body[player->tail];
-    }
+    point_t old_tail = player->body[player->tail];
 
     /* 记录蛇头位置（移动前） */
     point_t old_head = game_get_snake_head(player);
@@ -234,7 +311,24 @@ static void input_cb(lv_timer_t *timer)
     /* 轮询输入 */
     input_poll();
 
-    /* 暂停/继续（仅在游戏进行中有效） */
+    /* 多人模式：方向键 → 发送MSG_DIRECTION到服务端 */
+    if (g_multiplayer && g_client && g_running) {
+        direction_t dir = input_get_direction();
+        if (dir != DIR_NONE && !g_my_dead) {
+            msg_direction_t dir_data;
+            memset(&dir_data, 0, sizeof(dir_data));
+            dir_data.direction = (uint8_t)dir;
+            dir_data.player_id = g_my_player_id;
+
+            net_message_t msg;
+            net_msg_build(&msg, MSG_DIRECTION, &dir_data, sizeof(dir_data));
+            client_send(g_client, &msg);
+        }
+        /* 多人模式下不处理暂停 (由服务端统一管理) */
+        return;
+    }
+
+    /* 单人模式：暂停/继续（仅在游戏进行中有效） */
     if (input_was_just_pressed(INPUT_PAUSE)) {
         if (g_world.phase == GAME_STATE_PLAYING) {
             g_world.phase = GAME_STATE_PAUSED;
@@ -290,6 +384,48 @@ void snake_set_game_over_callback(snake_game_over_cb_t cb)
     g_game_over_cb = cb;
 }
 
+void snake_game_start_multiplayer(lv_obj_t *parent, network_client_t *client,
+                                   uint8_t player_id)
+{
+    /* 设置多人模式状态 */
+    g_multiplayer = true;
+    g_client      = client;
+    g_my_player_id = player_id;
+    g_my_dead      = false;
+
+    /* 初始化输入模块 */
+    input_init();
+
+    /* 初始化渲染器 */
+    render_config_t cfg;
+    render_config_default(&cfg);
+    cfg.show_grid_lines = true;
+    render_init(&g_renderer, parent, &cfg);
+
+    /* Canvas居中放置 */
+    int32_t canvas_x = (lv_obj_get_width(parent) - CANVAS_WIDTH) / 2;
+    int32_t canvas_y = 35;  /* HUD高度 */
+    lv_obj_set_pos(g_renderer.canvas, canvas_x, canvas_y);
+
+    /* 创建HUD */
+    create_hud(parent);
+    lv_label_set_text(g_hint_label, "Waiting for server...");
+
+    /* 创建定时器 */
+    g_game_timer   = lv_timer_create(game_tick_cb, GAME_TICK_MS, NULL);
+    g_render_timer = lv_timer_create(render_cb, RENDER_PERIOD_MS, NULL);
+    g_input_timer  = lv_timer_create(input_cb, INPUT_POLL_MS, NULL);
+
+    g_running = true;
+
+    LV_LOG_USER("Snake game started (multiplayer, player_id=%u)", player_id);
+}
+
+bool snake_is_multiplayer_mode(void)
+{
+    return g_multiplayer;
+}
+
 void snake_game_stop(void)
 {
     /* 停止定时器 */
@@ -313,6 +449,12 @@ void snake_game_stop(void)
     if (g_score_label)  { lv_obj_delete(g_score_label);  g_score_label  = NULL; }
     if (g_status_label) { lv_obj_delete(g_status_label); g_status_label = NULL; }
     if (g_hint_label)   { lv_obj_delete(g_hint_label);   g_hint_label   = NULL; }
+
+    /* 重置多人模式状态 */
+    g_multiplayer = false;
+    g_client      = NULL;
+    g_my_player_id = 0;
+    g_my_dead      = false;
 
     g_running = false;
 

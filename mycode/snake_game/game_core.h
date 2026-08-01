@@ -106,4 +106,14 @@ static inline bool game_is_multiplayer(const game_world_t *world) {
     return world->snake_count > 1;
 }
 
+/**
+ * @brief 从蛇身数据重建网格 (用于反序列化后)
+ *
+ * 清空网格，重新绘制所有存活蛇和食物。
+ * 服务端序列化时不含网格，客户端收到后调用此函数重建。
+ *
+ * @param world 游戏世界指针
+ */
+void game_rebuild_grid(game_world_t *world);
+
 #endif /* GAME_CORE_H */

@@ -37,9 +37,10 @@ extern "C" {
 /* ==================== 网络常量 ==================== */
 
 #define NET_PORT              8848
-#define NET_MAX_DATA_SIZE     512
+/* 2048: 足够容纳4条蛇全量状态 (每条蛇~9+256*4=1033B) 但去除网格(1200B)后足够 */
+#define NET_MAX_DATA_SIZE     2048
 #define NET_HEADER_SIZE       6       /* magic(2) + version(1) + type(1) + len(2) */
-#define NET_MAX_MSG_SIZE      (NET_HEADER_SIZE + NET_MAX_DATA_SIZE)  /* 518 */
+#define NET_MAX_MSG_SIZE      (NET_HEADER_SIZE + NET_MAX_DATA_SIZE)  /* 2054 */
 #define NET_HEARTBEAT_MS      5000
 #define NET_TIMEOUT_MS        30000
 #define NET_MAX_CLIENTS       4
@@ -298,12 +299,13 @@ static inline const char *net_msg_type_name(uint8_t type)
 /**
  * @brief 将 game_world_t 序列化为紧凑字节流
  *
+ * ★ 不包含网格数据 (省1200字节) — 客户端反序列化后调用 game_rebuild_grid() 重建。
+ *
  * 格式:
  *   tick_count(4) phase(1) snake_count(1) food_x(1) food_y(1) food_value(4)
  *   For each snake:
  *     player_id(1) alive(1) length(2) dir(1) score(4)
  *     body[length]: x(2) y(2) per segment
- *   grid[GRID_WIDTH * GRID_HEIGHT] (1 byte per cell)
  *
  * @param world   游戏世界
  * @param data    [out] 输出缓冲区
@@ -320,7 +322,6 @@ static inline uint16_t net_serialize_game_state(const game_world_t *world,
         needed += 1 + 1 + 2 + 1 + 4;              /* snake header: 9 bytes */
         needed += (uint16_t)(s->length * 4);       /* body: x(2)+y(2) per segment */
     }
-    needed += (uint16_t)(GRID_WIDTH * GRID_HEIGHT); /* grid: 1200 bytes */
 
     if (needed > max_len) return 0;
 
@@ -349,13 +350,6 @@ static inline uint16_t net_serialize_game_state(const game_world_t *world,
             net_write_u16(p, (uint16_t)s->body[idx].x); p += 2;
             net_write_u16(p, (uint16_t)s->body[idx].y); p += 2;
             idx = (idx + 1) % SNAKE_MAX_LENGTH;
-        }
-    }
-
-    /* 网格数据 */
-    for (int y = 0; y < GRID_HEIGHT; y++) {
-        for (int x = 0; x < GRID_WIDTH; x++) {
-            *p++ = world->grid[x][y];
         }
     }
 
@@ -418,15 +412,8 @@ static inline bool net_deserialize_game_state(const uint8_t *data, uint16_t data
         }
     }
 
-    /* 网格数据 */
-    uint16_t grid_size = GRID_WIDTH * GRID_HEIGHT;
-    if (p + grid_size > end) return false;
-
-    for (int y = 0; y < GRID_HEIGHT; y++) {
-        for (int x = 0; x < GRID_WIDTH; x++) {
-            world->grid[x][y] = *p++;
-        }
-    }
+    /* 网格从蛇身数据重建 (序列化不含网格) */
+    game_rebuild_grid(world);
 
     return true;
 }

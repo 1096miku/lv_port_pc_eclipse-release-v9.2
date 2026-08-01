@@ -352,3 +352,8 @@ int game_alive_snake_count(const game_world_t *world)
     }
     return count;
 }
+
+void game_rebuild_grid(game_world_t *world)
+{
+    grid_rebuild(world);
+}

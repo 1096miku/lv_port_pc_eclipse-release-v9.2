@@ -9,6 +9,7 @@
 
 #include "ui_screens.h"
 #include "snake_main.h"
+#include "network_client.h"
 #include "game_config.h"
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +23,7 @@ static lv_obj_t *g_lobby_screen     = NULL;
 static lv_obj_t *g_game_screen      = NULL;
 static lv_obj_t *g_game_over_screen = NULL;
 static lv_obj_t *g_ranking_screen   = NULL;
+static lv_obj_t *g_mp_screen        = NULL;  /* 联机大厅 */
 
 static char g_logged_in_user[32] = "";
 static uint32_t g_final_score = 0;
@@ -29,6 +31,22 @@ static uint32_t g_final_length = 0;
 
 static ui_login_cb_t   g_login_cb   = NULL;
 static ui_game_over_cb_t g_game_over_cb = NULL;
+
+/* 联机状态 */
+static network_client_t g_net_client;           /* 全局网络客户端 */
+static bool             g_net_initialized = false;
+static bool             g_mp_connected = false; /* 是否已连接服务器 */
+static uint8_t          g_mp_player_id = 0;     /* 本玩家ID */
+static int              g_mp_player_count = 0;  /* 房间玩家数 */
+static char             g_mp_players[4][32];    /* 房间玩家名 */
+static lv_obj_t        *g_mp_status_label = NULL;
+static lv_obj_t        *g_mp_players_label = NULL;
+static lv_obj_t        *g_mp_ready_btn = NULL;
+static lv_obj_t        *g_mp_ta_ip = NULL;
+
+/* 联机大厅界面元素 */
+static lv_obj_t *g_mp_connect_btn = NULL;
+static lv_obj_t *g_mp_back_btn  = NULL;
 
 /* Login screen textareas */
 static lv_obj_t *g_login_ta_user = NULL;
@@ -394,8 +412,10 @@ static void lobby_logout_cb(lv_event_t *e)
 
 static void lobby_multiplayer_cb(lv_event_t *e)
 {
-    /* 多人模式暂未实现 */
     (void)e;
+    screen_cleanup(g_lobby_screen);
+    g_lobby_screen = NULL;
+    ui_show_multiplayer_lobby(g_logged_in_user);
 }
 
 static void ui_create_lobby_screen(void)
@@ -427,14 +447,13 @@ static void ui_create_lobby_screen(void)
     lv_obj_t *btn_sp_label = lv_label_create(btn_sp);
     lv_label_set_text(btn_sp_label, "Single Player");
 
-    /* 多人模式按钮 (暂不可用) */
+    /* 多人模式按钮 */
     lv_obj_t *btn_mp = lv_btn_create(g_lobby_screen);
     lv_obj_set_size(btn_mp, 250, 55);
     lv_obj_set_pos(btn_mp, 275, 200);
-    lv_obj_set_style_bg_opa(btn_mp, LV_OPA_50, LV_PART_MAIN);
     lv_obj_add_event_cb(btn_mp, lobby_multiplayer_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_t *btn_mp_label = lv_label_create(btn_mp);
-    lv_label_set_text(btn_mp_label, "Multiplayer (Coming Soon)");
+    lv_label_set_text(btn_mp_label, "Multiplayer");
 
     /* 排行榜按钮 */
     lv_obj_t *btn_rank = lv_btn_create(g_lobby_screen);
@@ -600,8 +619,371 @@ void ui_show_register(void)
     set_active_screen(g_register_screen);
 }
 
+/* ==================== 联机大厅 ==================== */
+
+static void mp_back_cb(lv_event_t *e);
+static void mp_connect_cb(lv_event_t *e);
+static void mp_ready_cb(lv_event_t *e);
+static void mp_poll_cb(lv_timer_t *t);
+static void mp_process_network_message(const net_message_t *msg);
+static void mp_update_ui(void);
+static void mp_start_game_deferred(lv_timer_t *t);
+
+/**
+ * @brief 发送登录请求
+ */
+static void mp_send_login(void)
+{
+    msg_login_req_t req;
+    memset(&req, 0, sizeof(req));
+    strncpy(req.username, g_logged_in_user, 31);
+    strncpy(req.password, g_logged_in_user, 31);  /* 密码: 本地已登录，用用户名占位 */
+
+    net_message_t msg;
+    net_msg_build(&msg, MSG_LOGIN_REQ, &req, sizeof(req));
+    client_send(&g_net_client, &msg);
+}
+
+/**
+ * @brief 发送加入房间请求
+ */
+static void mp_send_join(void)
+{
+    msg_join_req_t req;
+    memset(&req, 0, sizeof(req));
+    strncpy(req.username, g_logged_in_user, 31);
+
+    net_message_t msg;
+    net_msg_build(&msg, MSG_JOIN_REQ, &req, sizeof(req));
+    client_send(&g_net_client, &msg);
+}
+
+/**
+ * @brief 发送准备就绪
+ */
+static void mp_send_ready(void)
+{
+    msg_ready_t req;
+    req.ready = 1;
+
+    net_message_t msg;
+    net_msg_build(&msg, MSG_READY, &req, sizeof(req));
+    client_send(&g_net_client, &msg);
+}
+
+/**
+ * @brief 处理网络消息 (主线程轮询)
+ */
+static void mp_process_network_message(const net_message_t *msg)
+{
+    switch (msg->type) {
+
+    /* 登录响应 */
+    case MSG_LOGIN_RESP: {
+        const msg_login_resp_t *resp = (const msg_login_resp_t *)msg->data;
+        if (resp->success) {
+            g_mp_connected = true;
+            g_mp_player_id = resp->player_id;
+            lv_label_set_text(g_mp_status_label,
+                              "Connected! Joining game...");
+            /* 登录成功后自动加入房间 */
+            mp_send_join();
+        } else {
+            lv_label_set_text(g_mp_status_label,
+                              "Server login failed!");
+        }
+        break;
+    }
+
+    /* 加入响应 */
+    case MSG_JOIN_RESP: {
+        const msg_join_resp_t *resp = (const msg_join_resp_t *)msg->data;
+        if (resp->success) {
+            g_mp_player_id = resp->assigned_id;
+            g_mp_player_count = resp->player_count;
+
+            /* 同步玩家列表 */
+            for (int i = 0; i < 4 && i < resp->player_count; i++) {
+                if (resp->usernames[i][0] != '\0') {
+                    snprintf(g_mp_players[i], 32, "%s", resp->usernames[i]);
+                } else {
+                    g_mp_players[i][0] = '\0';
+                }
+            }
+
+            lv_label_set_text(g_mp_status_label,
+                              "In room! Click Ready to start");
+            mp_update_ui();
+        } else {
+            lv_label_set_text(g_mp_status_label, "Join failed!");
+        }
+        break;
+    }
+
+    /* 其他玩家加入 */
+    case MSG_PLAYER_JOINED: {
+        const msg_player_joined_t *join = (const msg_player_joined_t *)msg->data;
+        if (join->player_id < 4) {
+            snprintf(g_mp_players[join->player_id], 32, "%s", join->username);
+            g_mp_player_count++;
+            mp_update_ui();
+        }
+        break;
+    }
+
+    /* 其他玩家离开 */
+    case MSG_PLAYER_LEFT: {
+        const msg_player_left_t *left = (const msg_player_left_t *)msg->data;
+        if (left->player_id < 4) {
+            g_mp_players[left->player_id][0] = '\0';
+            g_mp_player_count--;
+            mp_update_ui();
+        }
+        break;
+    }
+
+    /* 游戏开始 → 进入游戏界面 */
+    case MSG_GAME_START: {
+        const msg_game_start_t *start = (const msg_game_start_t *)msg->data;
+        (void)start;
+
+        /* 延迟到下一帧清理屏幕 (避免在timer回调中删除自身) */
+        lv_timer_create((lv_timer_cb_t)mp_start_game_deferred, 1, NULL);
+        break;
+    }
+
+    default:
+        break;
+    }
+}
+
+/**
+ * @brief 延迟开始游戏 (避免在timer回调中切换屏幕)
+ */
+static void mp_start_game_deferred(lv_timer_t *t)
+{
+    (void)t;
+    screen_cleanup(g_mp_screen);
+    g_mp_screen = NULL;
+
+    /* 切换到游戏界面 (多人模式) */
+    g_game_screen = lv_obj_create(NULL);
+    lv_obj_set_size(g_game_screen, 800, 480);
+    lv_obj_set_style_bg_color(g_game_screen, lv_color_black(), LV_PART_MAIN);
+
+    snake_set_game_over_callback(on_game_over);
+    snake_game_start_multiplayer(g_game_screen, &g_net_client, g_mp_player_id);
+    set_active_screen(g_game_screen);
+
+    lv_timer_delete(t);
+}
+
+/**
+ * @brief 更新联机大厅UI (玩家列表、状态)
+ */
+static void mp_update_ui(void)
+{
+    if (!g_mp_players_label) return;
+
+    char buf[256] = "";
+    snprintf(buf, sizeof(buf), "Players (%d):\n", g_mp_player_count);
+    for (int i = 0; i < 4; i++) {
+        if (g_mp_players[i][0] != '\0') {
+            char line[64];
+            snprintf(line, sizeof(line), "  %s%s\n",
+                     g_mp_players[i],
+                     (i == g_mp_player_id) ? " (You)" : "");
+            strncat(buf, line, sizeof(buf) - strlen(buf) - 1);
+        }
+    }
+    lv_label_set_text(g_mp_players_label, buf);
+}
+
+/**
+ * @brief 轮询网络消息 (LVGL定时器，每50ms)
+ */
+static void mp_poll_cb(lv_timer_t *t)
+{
+    (void)t;
+
+    if (!g_net_initialized) return;
+
+    /* 检查连接状态变化 */
+    client_state_t state = client_get_state(&g_net_client);
+    if (state == CLIENT_CONNECTED && !g_mp_connected) {
+        /* 连接已建立，但还没登录 → 发送登录请求 */
+        lv_label_set_text(g_mp_status_label, "Connected! Logging in...");
+        mp_send_login();
+        g_mp_connected = true;  /* 防止重复发送 */
+    } else if (state == CLIENT_DISCONNECTED && g_mp_connected) {
+        /* 断线 */
+        g_mp_connected = false;
+        lv_label_set_text(g_mp_status_label, "Disconnected from server");
+    }
+
+    /* 处理接收队列中的消息 */
+    net_message_t msg;
+    while (msg_queue_try_pop(&g_net_client.recv_queue, &msg)) {
+        mp_process_network_message(&msg);
+    }
+}
+
+/**
+ * @brief 连接服务器按钮
+ */
+static void mp_connect_cb(lv_event_t *e)
+{
+    (void)e;
+
+    const char *ip = lv_textarea_get_text(g_mp_ta_ip);
+    if (strlen(ip) == 0) {
+        lv_label_set_text(g_mp_status_label, "Please enter server IP");
+        return;
+    }
+
+    /* 读取配置获取端口 */
+    app_config_t cfg;
+    file_config_load(&cfg);
+    uint16_t port = cfg.server_port > 0 ? cfg.server_port : NET_PORT;
+
+    lv_label_set_text(g_mp_status_label, "Connecting...");
+
+    if (!client_connect(&g_net_client, ip, port)) {
+        lv_label_set_text(g_mp_status_label, "Connection failed!");
+        return;
+    }
+}
+
+/**
+ * @brief 准备按钮
+ */
+static void mp_ready_cb(lv_event_t *e)
+{
+    (void)e;
+    if (!g_mp_connected) {
+        lv_label_set_text(g_mp_status_label, "Not connected yet!");
+        return;
+    }
+    mp_send_ready();
+    lv_label_set_text(g_mp_status_label, "Ready! Waiting for others...");
+}
+
+/**
+ * @brief 返回大厅
+ */
+static void mp_back_cb(lv_event_t *e)
+{
+    (void)e;
+
+    /* 断开连接 */
+    if (g_net_initialized) {
+        client_disconnect(&g_net_client);
+        g_net_initialized = false;
+    }
+
+    screen_cleanup(g_mp_screen);
+    g_mp_screen = NULL;
+    ui_show_lobby(g_logged_in_user);
+}
+
+/**
+ * @brief 创建联机大厅屏幕
+ */
+static void ui_create_mp_screen(void)
+{
+    g_mp_screen = lv_obj_create(NULL);
+    lv_obj_set_size(g_mp_screen, 800, 480);
+    lv_obj_set_style_bg_color(g_mp_screen, lv_color_make(0x0A, 0x1E, 0x0A), LV_PART_MAIN);
+
+    /* 标题 */
+    lv_obj_t *title = lv_label_create(g_mp_screen);
+    lv_label_set_text(title, "Multiplayer Lobby");
+    lv_obj_set_style_text_color(title, lv_color_hex(0x00FF00), LV_PART_MAIN);
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_20, LV_PART_MAIN);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 20);
+
+    /* 服务端IP输入 */
+    lv_obj_t *ip_label = lv_label_create(g_mp_screen);
+    lv_label_set_text(ip_label, "Server IP:");
+    lv_obj_set_style_text_color(ip_label, lv_color_white(), LV_PART_MAIN);
+    lv_obj_set_pos(ip_label, 150, 70);
+
+    g_mp_ta_ip = lv_textarea_create(g_mp_screen);
+    lv_obj_set_size(g_mp_ta_ip, 200, 30);
+    lv_obj_set_pos(g_mp_ta_ip, 250, 65);
+    lv_textarea_set_one_line(g_mp_ta_ip, true);
+    lv_textarea_set_max_length(g_mp_ta_ip, 31);
+    lv_textarea_set_placeholder_text(g_mp_ta_ip, "127.0.0.1");
+    /* 默认填入配置的IP */
+    app_config_t cfg;
+    file_config_load(&cfg);
+    if (cfg.server_ip[0] != '\0') {
+        lv_textarea_set_text(g_mp_ta_ip, cfg.server_ip);
+    }
+
+    /* 连接按钮 */
+    g_mp_connect_btn = lv_btn_create(g_mp_screen);
+    lv_obj_set_size(g_mp_connect_btn, 100, 35);
+    lv_obj_set_pos(g_mp_connect_btn, 460, 65);
+    lv_obj_add_event_cb(g_mp_connect_btn, mp_connect_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *btn_connect_label = lv_label_create(g_mp_connect_btn);
+    lv_label_set_text(btn_connect_label, "Connect");
+
+    /* 状态标签 */
+    g_mp_status_label = lv_label_create(g_mp_screen);
+    lv_label_set_text(g_mp_status_label, "Enter server IP to connect");
+    lv_obj_set_style_text_color(g_mp_status_label, lv_color_hex(0xFFD700), LV_PART_MAIN);
+    lv_obj_set_pos(g_mp_status_label, 150, 115);
+
+    /* 玩家列表 */
+    g_mp_players_label = lv_label_create(g_mp_screen);
+    lv_label_set_text(g_mp_players_label, "Players:\n");
+    lv_obj_set_style_text_color(g_mp_players_label, lv_color_white(), LV_PART_MAIN);
+    lv_obj_set_style_text_font(g_mp_players_label, &lv_font_montserrat_14, LV_PART_MAIN);
+    lv_obj_set_pos(g_mp_players_label, 150, 150);
+
+    /* 准备按钮 */
+    g_mp_ready_btn = lv_btn_create(g_mp_screen);
+    lv_obj_set_size(g_mp_ready_btn, 200, 45);
+    lv_obj_set_pos(g_mp_ready_btn, 300, 300);
+    lv_obj_add_event_cb(g_mp_ready_btn, mp_ready_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *btn_ready_label = lv_label_create(g_mp_ready_btn);
+    lv_label_set_text(btn_ready_label, "Ready!");
+
+    /* 返回按钮 */
+    g_mp_back_btn = lv_btn_create(g_mp_screen);
+    lv_obj_set_size(g_mp_back_btn, 100, 35);
+    lv_obj_set_pos(g_mp_back_btn, 150, 380);
+    lv_obj_add_event_cb(g_mp_back_btn, mp_back_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *btn_back_label = lv_label_create(g_mp_back_btn);
+    lv_label_set_text(btn_back_label, "Back");
+
+    /* 创建轮询定时器 */
+    lv_timer_create(mp_poll_cb, 50, NULL);
+
+    /* 初始化客户端 (如果还没初始化) */
+    if (!g_net_initialized) {
+        client_init(&g_net_client);
+        g_net_initialized = true;
+    }
+
+    /* 重置连接状态 */
+    g_mp_connected = false;
+    g_mp_player_id = 0;
+    g_mp_player_count = 0;
+    memset(g_mp_players, 0, sizeof(g_mp_players));
+}
+
+void ui_show_multiplayer_lobby(const char *username)
+{
+    (void)username;
+    if (!g_mp_screen) ui_create_mp_screen();
+    set_active_screen(g_mp_screen);
+}
+
 void ui_show_lobby(const char *username)
 {
+    (void)username;
     if (!g_lobby_screen) ui_create_lobby_screen();
     set_active_screen(g_lobby_screen);
 }
