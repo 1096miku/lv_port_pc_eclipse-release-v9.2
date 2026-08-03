@@ -58,4 +58,12 @@ bool input_has_ever_pressed(void);
  */
 void input_reset_direction(void);
 
+/**
+ * @brief 软件注入方向（触摸滑动识别 / 模拟按键）
+ *        与键盘锁存语义一致：直接置锁存方向，被游戏tick消费。
+ *        6818 触摸屏平台通过此接口控制蛇的方向。
+ * @param dir 要注入的方向 (DIR_UP/DOWN/LEFT/RIGHT)
+ */
+void input_set_direction(direction_t dir);
+
 #endif /* INPUT_HANDLER_H */

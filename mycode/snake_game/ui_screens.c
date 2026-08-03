@@ -143,6 +143,53 @@ static void ui_create_ranking_screen(void)
     lv_label_set_text(btn_label, "Back");
 }
 
+/* ==================== 软键盘 (6818触摸屏, 无实体键盘) ==================== */
+
+#if !LV_USE_SDL
+static lv_obj_t *g_soft_kb = NULL;
+
+/** 隐藏软键盘 */
+static void soft_kb_hide(void)
+{
+    if (g_soft_kb) lv_obj_add_flag(g_soft_kb, LV_OBJ_FLAG_HIDDEN);
+}
+
+/** 显示软键盘并绑定目标textarea */
+static void soft_kb_show(lv_obj_t *ta)
+{
+    if (!g_soft_kb) return;
+    lv_keyboard_set_textarea(g_soft_kb, ta);
+    lv_obj_remove_flag(g_soft_kb, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(g_soft_kb);
+}
+
+/** textarea 点击 → 弹出软键盘 */
+static void soft_kb_ta_clicked_cb(lv_event_t *e)
+{
+    soft_kb_show(lv_event_get_target(e));
+}
+
+/** 键盘回车(READY)/关闭(CANCEL) → 隐藏 */
+static void soft_kb_event_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_READY || code == LV_EVENT_CANCEL) {
+        soft_kb_hide();
+    }
+}
+
+/** 创建软键盘 (顶层图层, 跨屏幕可用; ui_init 调用一次) */
+static void soft_kb_create(void)
+{
+    g_soft_kb = lv_keyboard_create(lv_layer_top());
+    lv_obj_set_size(g_soft_kb, 800, 200);
+    lv_obj_align(g_soft_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_add_flag(g_soft_kb, LV_OBJ_FLAG_HIDDEN);  /* 默认隐藏 */
+    lv_obj_add_event_cb(g_soft_kb, soft_kb_event_cb, LV_EVENT_READY, NULL);
+    lv_obj_add_event_cb(g_soft_kb, soft_kb_event_cb, LV_EVENT_CANCEL, NULL);
+}
+#endif /* !LV_USE_SDL */
+
 /* ==================== 登录屏幕 ==================== */
 
 static void login_do_login(void)
@@ -222,6 +269,9 @@ static void ui_create_login_screen(void)
     lv_textarea_set_one_line(g_login_ta_user, true);
     lv_textarea_set_placeholder_text(g_login_ta_user, "Enter username");
     lv_obj_add_event_cb(g_login_ta_user, login_ta_event_cb, LV_EVENT_KEY, NULL);
+#if !LV_USE_SDL
+    lv_obj_add_event_cb(g_login_ta_user, soft_kb_ta_clicked_cb, LV_EVENT_CLICKED, NULL);
+#endif
 
     /* 密码标签 */
     lv_obj_t *pass_label = lv_label_create(g_login_screen);
@@ -238,6 +288,9 @@ static void ui_create_login_screen(void)
     lv_textarea_set_password_mode(g_login_ta_pass, true);
     lv_textarea_set_placeholder_text(g_login_ta_pass, "Enter password");
     lv_obj_add_event_cb(g_login_ta_pass, login_ta_event_cb, LV_EVENT_KEY, NULL);
+#if !LV_USE_SDL
+    lv_obj_add_event_cb(g_login_ta_pass, soft_kb_ta_clicked_cb, LV_EVENT_CLICKED, NULL);
+#endif
 
     /* 错误提示 */
     g_login_error_label = lv_label_create(g_login_screen);
@@ -336,6 +389,9 @@ static void ui_create_register_screen(void)
     lv_textarea_set_max_length(g_reg_ta_user, 31);
     lv_textarea_set_one_line(g_reg_ta_user, true);
     lv_textarea_set_placeholder_text(g_reg_ta_user, "Enter username");
+#if !LV_USE_SDL
+    lv_obj_add_event_cb(g_reg_ta_user, soft_kb_ta_clicked_cb, LV_EVENT_CLICKED, NULL);
+#endif
 
     /* 密码 */
     lv_obj_t *pass_label = lv_label_create(g_register_screen);
@@ -349,6 +405,9 @@ static void ui_create_register_screen(void)
     lv_textarea_set_one_line(g_reg_ta_pass, true);
     lv_textarea_set_password_mode(g_reg_ta_pass, true);
     lv_textarea_set_placeholder_text(g_reg_ta_pass, "Enter password");
+#if !LV_USE_SDL
+    lv_obj_add_event_cb(g_reg_ta_pass, soft_kb_ta_clicked_cb, LV_EVENT_CLICKED, NULL);
+#endif
 
     /* 确认密码 */
     lv_obj_t *confirm_label = lv_label_create(g_register_screen);
@@ -362,6 +421,9 @@ static void ui_create_register_screen(void)
     lv_textarea_set_one_line(g_reg_ta_confirm, true);
     lv_textarea_set_password_mode(g_reg_ta_confirm, true);
     lv_textarea_set_placeholder_text(g_reg_ta_confirm, "Re-enter password");
+#if !LV_USE_SDL
+    lv_obj_add_event_cb(g_reg_ta_confirm, soft_kb_ta_clicked_cb, LV_EVENT_CLICKED, NULL);
+#endif
 
     /* 消息 */
     g_reg_msg_label = lv_label_create(g_register_screen);
@@ -605,6 +667,11 @@ static void ui_create_game_over_screen(void)
 void ui_init(lv_obj_t *parent)
 {
     (void)parent;
+
+#if !LV_USE_SDL
+    /* 6818触摸屏: 创建软键盘 (顶层图层, 跨屏幕) */
+    soft_kb_create();
+#endif
 
     /* 初始化文件 */
     file_accounts_init();
@@ -960,6 +1027,9 @@ static void ui_create_mp_screen(void)
     if (cfg.server_ip[0] != '\0') {
         lv_textarea_set_text(g_mp_ta_ip, cfg.server_ip);
     }
+#if !LV_USE_SDL
+    lv_obj_add_event_cb(g_mp_ta_ip, soft_kb_ta_clicked_cb, LV_EVENT_CLICKED, NULL);
+#endif
 
     /* 连接按钮 */
     g_mp_connect_btn = lv_btn_create(g_mp_screen);

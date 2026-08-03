@@ -48,7 +48,8 @@ void input_poll(void)
     /* 保存上一帧状态 */
     memcpy(prev_state, curr_state, sizeof(curr_state));
 
-    /* 读取SDL键盘状态快照 */
+#if LV_USE_SDL
+    /* 读取SDL键盘状态快照 (PC 平台) */
     const uint8_t *kb = SDL_GetKeyboardState(NULL);
 
     /* WASD 和 方向键 的并集 */
@@ -63,6 +64,17 @@ void input_poll(void)
     if (input_was_just_pressed(INPUT_DOWN))  { g_latched_dir = DIR_DOWN;  g_ever_pressed = true; }
     if (input_was_just_pressed(INPUT_LEFT))  { g_latched_dir = DIR_LEFT;  g_ever_pressed = true; }
     if (input_was_just_pressed(INPUT_RIGHT)) { g_latched_dir = DIR_RIGHT; g_ever_pressed = true; }
+#else
+    /* 无SDL平台 (6818触摸屏): 方向完全由 input_set_direction() 注入 */
+#endif
+}
+
+void input_set_direction(direction_t dir)
+{
+    if (dir < DIR_NONE) {
+        g_latched_dir = dir;
+        g_ever_pressed = true;
+    }
 }
 
 bool input_is_pressed(input_action_t action)

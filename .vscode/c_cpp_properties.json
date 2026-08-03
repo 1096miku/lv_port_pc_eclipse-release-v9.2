@@ -4,14 +4,28 @@
             "name": "Win32",
             "includePath": [
                 "${workspaceFolder}",
-                "${default}",
-                "${workspaceFolder}/mycode"
+                "${workspaceFolder}/mycode",
+                "${workspaceFolder}/mycode/snake_game",
+                "${workspaceFolder}/lvgl",
+                "${workspaceFolder}/lvgl/src",
+                "${workspaceFolder}/lvgl/examples",
+                "${workspaceFolder}/lvgl/demos",
+                "${workspaceFolder}/lvgl/src/libs/thorvg",
+                "${workspaceFolder}/build/lvgl",
+                "C:/mingw64/x86_64-w64-mingw32/include",
+                "C:/mingw64/x86_64-w64-mingw32/include/SDL2",
+                "${default}"
             ],
             "defines": [
                 "_DEBUG",
                 "UNICODE",
-                "_UNICODE"
-            ]
+                "_UNICODE",
+                "LV_CONF_INCLUDE_SIMPLE",
+                "LV_LVGL_H_INCLUDE_SIMPLE"
+            ],
+            "cStandard": "c99",
+            "intelliSenseMode": "windows-gcc-x64",
+            "compilerPath": "C:/mingw64/bin/gcc.exe"
         }
     ],
     "version": 4
