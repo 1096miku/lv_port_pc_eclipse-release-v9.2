@@ -72,6 +72,10 @@ static void screen_cleanup(lv_obj_t *screen)
 
 static void set_active_screen(lv_obj_t *screen)
 {
+    /* ★ 触摸屏平台: 关闭屏幕滚动, 防止上下滑动同时滚动整个窗口
+     * (滑动仅用于控制蛇方向; 默认 lv_obj 可滚动, 触摸拖动会触发滚动) */
+    lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
+
     lv_scr_load(screen);
 }
 
