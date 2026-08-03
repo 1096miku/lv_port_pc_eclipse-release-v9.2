@@ -74,7 +74,22 @@ static void create_hud(lv_obj_t *parent)
 static void update_hud(void)
 {
     char buf[64];
+    /* 多人模式下显示自己的蛇的分数 (自己的蛇可能不在槽位0) */
     const snake_t *player = &g_world.snakes[0];
+    if (g_multiplayer) {
+        player = NULL;
+        for (int i = 0; i < MAX_PLAYERS; i++) {
+            if (g_world.snakes[i].length > 0 &&
+                g_world.snakes[i].player_id == g_my_player_id) {
+                player = &g_world.snakes[i];
+                break;
+            }
+        }
+        if (!player) {  /* 自己未出生或已移除 */
+            lv_label_set_text(g_score_label, "Score: -");
+            return;
+        }
+    }
 
     snprintf(buf, sizeof(buf), "Score: %u  Length: %u",
              player->score, player->length);
@@ -129,11 +144,12 @@ static void handle_game_over(void)
 {
     g_running = false;
 
-    /* 多人模式下，本玩家可能是任意ID */
+    /* 多人模式下，本玩家可能是任意ID (★ 固定遍历所有槽位) */
     const snake_t *player = NULL;
     if (g_multiplayer) {
-        for (int i = 0; i < g_world.snake_count; i++) {
-            if (g_world.snakes[i].player_id == g_my_player_id) {
+        for (int i = 0; i < MAX_PLAYERS; i++) {
+            if (g_world.snakes[i].length > 0 &&
+                g_world.snakes[i].player_id == g_my_player_id) {
                 player = &g_world.snakes[i];
                 break;
             }
@@ -177,9 +193,11 @@ static void handle_network_message(const net_message_t *msg)
             if (g_world.phase == GAME_STATE_GAME_OVER) {
                 g_my_dead = true;  /* 触发结算界面 */
             } else {
-                /* 检查自己的蛇是否死亡 (服务端tick内死亡只更新world, 无SNAKE_DEATH消息) */
-                for (int i = 0; i < g_world.snake_count; i++) {
-                    if (g_world.snakes[i].player_id == g_my_player_id &&
+                /* 检查自己的蛇是否死亡 (服务端tick内死亡只更新world, 无SNAKE_DEATH消息)
+                 * ★ 固定遍历所有槽位: snakes[]按player_id稀疏存放 */
+                for (int i = 0; i < MAX_PLAYERS; i++) {
+                    if (g_world.snakes[i].length > 0 &&
+                        g_world.snakes[i].player_id == g_my_player_id &&
                         !g_world.snakes[i].alive) {
                         g_my_dead = true;
                         break;

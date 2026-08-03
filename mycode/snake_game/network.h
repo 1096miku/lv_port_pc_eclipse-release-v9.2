@@ -303,9 +303,14 @@ static inline const char *net_msg_type_name(uint8_t type)
  *
  * 格式:
  *   tick_count(4) phase(1) snake_count(1) food_x(1) food_y(1) food_value(4)
- *   For each snake:
+ *   For each snake (按player_id槽位遍历, 跳过从未出生的槽位):
  *     player_id(1) alive(1) length(2) dir(1) score(4)
  *     body[length]: x(2) y(2) per segment
+ *
+ * ★ 重要: snakes[] 是按 player_id 索引的稀疏数组 (槽位可能不连续,
+ *   如玩家A未ready、B/C ready 开局时只有槽位1、2有蛇)。
+ *   必须遍历固定 MAX_PLAYERS 个槽位而非 snake_count,
+ *   否则空洞处会序列化出垃圾蛇、后面的真实蛇被截断。
  *
  * @param world   游戏世界
  * @param data    [out] 输出缓冲区
@@ -317,10 +322,13 @@ static inline uint16_t net_serialize_game_state(const game_world_t *world,
 {
     /* 预估所需大小 */
     uint16_t needed = 4 + 1 + 1 + 1 + 1 + 4; /* header: 12 bytes */
-    for (int i = 0; i < world->snake_count; i++) {
+    uint8_t  valid = 0;
+    for (int i = 0; i < MAX_PLAYERS; i++) {
         const snake_t *s = &world->snakes[i];
-        needed += 1 + 1 + 2 + 1 + 4;              /* snake header: 9 bytes */
-        needed += (uint16_t)(s->length * 4);       /* body: x(2)+y(2) per segment */
+        if (s->length == 0) continue;          /* 从未出生 (槽位空洞) */
+        valid++;
+        needed += 1 + 1 + 2 + 1 + 4;           /* snake header: 9 bytes */
+        needed += (uint16_t)(s->length * 4);   /* body: x(2)+y(2) per segment */
     }
 
     if (needed > max_len) return 0;
@@ -330,14 +338,15 @@ static inline uint16_t net_serialize_game_state(const game_world_t *world,
     /* 游戏头部 */
     net_write_u32(p, world->tick_count); p += 4;
     *p++ = (uint8_t)world->phase;
-    *p++ = world->snake_count;
+    *p++ = valid;
     *p++ = (uint8_t)world->food.x;
     *p++ = (uint8_t)world->food.y;
     net_write_u32(p, world->food_value); p += 4;
 
-    /* 每条蛇的数据 */
-    for (int i = 0; i < world->snake_count; i++) {
+    /* 每条蛇的数据 (固定遍历所有槽位, 显式写player_id) */
+    for (int i = 0; i < MAX_PLAYERS; i++) {
         const snake_t *s = &world->snakes[i];
+        if (s->length == 0) continue;
         *p++ = s->player_id;
         *p++ = s->alive ? 1 : 0;
         net_write_u16(p, s->length);       p += 2;
@@ -383,14 +392,17 @@ static inline bool net_deserialize_game_state(const uint8_t *data, uint16_t data
     world->food.y       = (int32_t)*p++;
     world->food_value   = net_read_u32(p); p += 4;
 
-    /* 每条蛇 */
+    /* 每条蛇 (★ 按读到的player_id索引写入, 保持与服务端槽位语义一致) */
     for (int i = 0; i < world->snake_count; i++) {
         if (p + 9 > end) return false;
 
-        snake_t *s = &world->snakes[i];
+        uint8_t pid = *p++;
+        if (pid >= MAX_PLAYERS) return false;
+
+        snake_t *s = &world->snakes[pid];
         memset(s, 0, sizeof(*s));
 
-        s->player_id = *p++;
+        s->player_id = pid;
         s->alive     = (*p++ != 0);
         s->length    = net_read_u16(p); p += 2;
         if (s->length > SNAKE_MAX_LENGTH) return false;

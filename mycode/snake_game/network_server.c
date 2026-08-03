@@ -455,7 +455,8 @@ static void broadcast_game_state(server_t *s)
 
     net_message_t msg;
     net_msg_build(&msg, MSG_GAME_STATE, buf, len);
-    broadcast(s, &msg);
+    /* 只发给已加入房间的玩家 (except_idx=-1 不跳过任何人) */
+    broadcast_except(s, &msg, -1);
 }
 
 /* ==================== 游戏管理 ==================== */
@@ -482,20 +483,12 @@ static void start_game(server_t *s)
     /* 生成第一个食物 */
     game_spawn_food(&s->world);
 
-    /* 发送游戏开始通知 */
+    /* 发送游戏开始通知 (★ 只发给参战的PLAYING玩家, 未ready的人留在房间不打扰) */
     msg_game_start_t start_data;
     memset(&start_data, 0, sizeof(start_data));
-    start_data.player_count = (uint8_t)s->ready_count;
     start_data.grid_width   = GRID_WIDTH;
     start_data.grid_height  = GRID_HEIGHT;
     start_data.tick_ms      = s->tick_interval_ms;
-    for (int i = 0; i < NET_MAX_CLIENTS; i++) {
-        if (s->clients[i].active && s->clients[i].state == SCL_STATE_PLAYING) {
-            start_data.player_ids[start_data.player_count] = (uint8_t)i;
-            /* 这里 player_count 作为索引用，在上面循环后修正 */
-        }
-    }
-    /* 修正: 填充 player_ids */
     {
         uint8_t j = 0;
         for (int i = 0; i < NET_MAX_CLIENTS; i++) {
@@ -503,13 +496,18 @@ static void start_game(server_t *s)
                 start_data.player_ids[j++] = (uint8_t)i;
             }
         }
+        start_data.player_count = j;
     }
 
     net_message_t out;
     net_msg_build(&out, MSG_GAME_START, &start_data, sizeof(start_data));
-    broadcast(s, &out);
+    for (int i = 0; i < NET_MAX_CLIENTS; i++) {
+        if (s->clients[i].active && s->clients[i].state == SCL_STATE_PLAYING) {
+            send_to_client(s->clients[i].fd, &out);
+        }
+    }
 
-    /* 每个蛇的出生通知 */
+    /* 每个蛇的出生通知 (只发给参战玩家) */
     for (int i = 0; i < NET_MAX_CLIENTS; i++) {
         server_client_t *cli = &s->clients[i];
         if (cli->active && cli->state == SCL_STATE_PLAYING) {
@@ -523,7 +521,12 @@ static void start_game(server_t *s)
             spawn.init_length = snake->length;
 
             net_msg_build(&out, MSG_SNAKE_SPAWN, &spawn, sizeof(spawn));
-            broadcast(s, &out);
+            for (int j = 0; j < NET_MAX_CLIENTS; j++) {
+                if (s->clients[j].active &&
+                    s->clients[j].state == SCL_STATE_PLAYING) {
+                    send_to_client(s->clients[j].fd, &out);
+                }
+            }
         }
     }
 
@@ -548,9 +551,13 @@ static void end_game(server_t *s)
     s->game_running = false;
     s->ready_count = 0;
 
-    /* 所有玩家退回房间状态 (保持连接, 重新点Ready即可开局) */
+    /* ★ 所有 PLAYING 和 READY 的玩家退回房间状态:
+     * 游戏中加入的人可能处于READY残留 (ready_count已清零但状态未变),
+     * 若不重置, 下一局会自动被拉入游戏而客户端毫不知情 */
     for (int i = 0; i < NET_MAX_CLIENTS; i++) {
-        if (s->clients[i].active && s->clients[i].state == SCL_STATE_PLAYING) {
+        if (s->clients[i].active &&
+            (s->clients[i].state == SCL_STATE_PLAYING ||
+             s->clients[i].state == SCL_STATE_READY)) {
             s->clients[i].state = SCL_STATE_IN_ROOM;
         }
     }

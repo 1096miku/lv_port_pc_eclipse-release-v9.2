@@ -69,9 +69,10 @@ static void grid_rebuild(game_world_t* world) {
     /* 清空网格 */
     memset(world->grid, CELL_EMPTY, sizeof(world->grid));
 
-    /* 重新绘制活跃蛇 */
-    for (int i = 0; i < world->snake_count; i++) {
-        if (world->snakes[i].alive) {
+    /* 重新绘制活跃蛇 (★ 固定遍历所有槽位, snakes[]按player_id稀疏存放,
+     * 遍历snake_count会漏掉空洞之后的蛇) */
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        if (world->snakes[i].length > 0 && world->snakes[i].alive) {
             snake_write_to_grid(world, &world->snakes[i]);
         }
     }
@@ -86,9 +87,9 @@ static void grid_rebuild(game_world_t* world) {
  */
 static snake_t* check_collision_with_snakes(game_world_t* world, point_t pos,
     snake_t* self) {
-    for (int i = 0; i < world->snake_count; i++) {
+    for (int i = 0; i < MAX_PLAYERS; i++) {
         snake_t* s = &world->snakes[i];
-        if (!s->alive) continue;
+        if (s->length == 0 || !s->alive) continue;
 
         uint16_t idx = s->tail;
         uint16_t checked = 0;
@@ -190,7 +191,12 @@ bool game_spawn_snake(game_world_t* world, uint8_t player_id) {
     snake->head = SNAKE_INIT_LENGTH;     /* 下一个写入位置 = 3 */
     snake->tail = 0;                     /* 最老段（蛇尾）在索引0 */
 
-    world->snake_count++;
+    /* ★ 重算有效蛇数 (槽位可能稀疏: 如只有pid1/pid2 ready开局,
+     * 不能简单++, 否则snake_count与snakes[]布局错位) */
+    world->snake_count = 0;
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        if (world->snakes[i].length > 0) world->snake_count++;
+    }
     grid_rebuild(world);
 
     return true;
@@ -211,10 +217,10 @@ void game_tick(game_world_t* world) {
 
     world->tick_count++;
 
-    /* 移动每条活跃蛇 */
-    for (int i = 0; i < world->snake_count; i++) {
+    /* 移动每条活跃蛇 (★ 固定遍历所有槽位, 跳过从未出生的空洞槽位) */
+    for (int i = 0; i < MAX_PLAYERS; i++) {
         snake_t* snake = &world->snakes[i];
-        if (!snake->alive) continue;
+        if (snake->length == 0 || !snake->alive) continue;
 
         /* 应用缓冲方向 */
         snake->dir = snake->next_dir;
@@ -335,8 +341,8 @@ uint32_t game_get_score(const snake_t* snake) {
 
 int game_alive_snake_count(const game_world_t* world) {
     int count = 0;
-    for (int i = 0; i < world->snake_count; i++) {
-        if (world->snakes[i].alive) count++;
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        if (world->snakes[i].length > 0 && world->snakes[i].alive) count++;
     }
     return count;
 }
