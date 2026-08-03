@@ -24,6 +24,13 @@
 #include <unistd.h>
 #include "network_server.h"
 
+/* 日志实时输出 (重定向到文件时默认全缓冲, 看不到实时日志) */
+static void init_log(void)
+{
+    setvbuf(stdout, NULL, _IONBF, 0);
+    setvbuf(stderr, NULL, _IONBF, 0);
+}
+
 /* 全局服务端指针 (用于信号处理) */
 static server_t *g_server = NULL;
 
@@ -63,6 +70,8 @@ static void print_usage(const char *prog_name)
 
 int main(int argc, char *argv[])
 {
+    init_log();
+
     uint16_t port = NET_PORT;
 
     /* 解析命令行参数 */

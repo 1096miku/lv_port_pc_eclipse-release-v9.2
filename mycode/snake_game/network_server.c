@@ -204,12 +204,13 @@ static void broadcast(server_t *s, const net_message_t *msg)
     }
 }
 
-/** 广播消息但跳过指定客户端 */
+/** 广播消息但跳过指定客户端 (仅发给已加入房间的玩家) */
 static void broadcast_except(server_t *s, const net_message_t *msg, int except_idx)
 {
     for (int i = 0; i < NET_MAX_CLIENTS; i++) {
         if (i == except_idx) continue;
-        if (s->clients[i].active && s->clients[i].fd >= 0) {
+        if (s->clients[i].active && s->clients[i].fd >= 0 &&
+            s->clients[i].state >= SCL_STATE_READY) {
             send_to_client(s->clients[i].fd, msg);
         }
     }
@@ -345,14 +346,14 @@ static void handle_message(server_t *s, int idx, const net_message_t *msg)
         cli->player_id = (uint8_t)idx;
         s->ready_count++;
 
-        /* 通知新玩家: 当前房间状态 */
+        /* 通知新玩家: 当前房间状态 (仅统计已加入的玩家) */
         msg_join_resp_t resp;
         memset(&resp, 0, sizeof(resp));
         resp.success = 1;
         resp.assigned_id = cli->player_id;
-        resp.player_count = (uint8_t)active_client_count(s);
+        resp.player_count = (uint8_t)s->ready_count;
         for (int i = 0; i < NET_MAX_CLIENTS; i++) {
-            if (s->clients[i].active && s->clients[i].state >= SCL_STATE_LOGGED_IN) {
+            if (s->clients[i].active && s->clients[i].state >= SCL_STATE_READY) {
                 snprintf(resp.usernames[i], sizeof(resp.usernames[i]),
                          "%s", s->clients[i].username);
             }
@@ -464,6 +465,7 @@ static void start_game(server_t *s)
 
     /* 初始化游戏世界 */
     game_init(&s->world);
+    s->world.phase = GAME_STATE_PLAYING;  /* game_tick 需要 PLAYING 阶段才会推进 */
 
     /* 为每个准备就绪的玩家生成蛇 */
     for (int i = 0; i < NET_MAX_CLIENTS; i++) {

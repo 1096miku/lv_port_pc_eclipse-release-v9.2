@@ -14,20 +14,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ==================== 内部工具函数 ==================== */
+ /* ==================== 内部工具函数 ==================== */
 
-/**
- * @brief 将蛇身写入网格
- */
-static void snake_write_to_grid(game_world_t *world, const snake_t *snake)
-{
+ /**
+  * @brief 将蛇身写入网格
+  */
+static void snake_write_to_grid(game_world_t* world, const snake_t* snake) {
     cell_type_t body_cell, head_cell;
     switch (snake->player_id) {
-        case 0: body_cell = CELL_SNAKE1; head_cell = CELL_HEAD1; break;
-        case 1: body_cell = CELL_SNAKE2; head_cell = CELL_HEAD2; break;
-        case 2: body_cell = CELL_SNAKE3; head_cell = CELL_HEAD3; break;
-        case 3: body_cell = CELL_SNAKE4; head_cell = CELL_HEAD4; break;
-        default: return;
+    case 0: body_cell = CELL_SNAKE1; head_cell = CELL_HEAD1; break;
+    case 1: body_cell = CELL_SNAKE2; head_cell = CELL_HEAD2; break;
+    case 2: body_cell = CELL_SNAKE3; head_cell = CELL_HEAD3; break;
+    case 3: body_cell = CELL_SNAKE4; head_cell = CELL_HEAD4; break;
+    default: return;
     }
 
     /* 遍历蛇身所有段（通过环形缓冲区） */
@@ -49,8 +48,7 @@ static void snake_write_to_grid(game_world_t *world, const snake_t *snake)
 /**
  * @brief 清除蛇在网格上的痕迹
  */
-static void snake_clear_from_grid(game_world_t *world, const snake_t *snake)
-{
+static void snake_clear_from_grid(game_world_t* world, const snake_t* snake) {
     uint16_t idx = snake->tail;
     uint16_t cleared = 0;
     while (cleared < snake->length) {
@@ -67,8 +65,7 @@ static void snake_clear_from_grid(game_world_t *world, const snake_t *snake)
 /**
  * @brief 重建整个网格（清空后重新绘制所有蛇和食物）
  */
-static void grid_rebuild(game_world_t *world)
-{
+static void grid_rebuild(game_world_t* world) {
     /* 清空网格 */
     memset(world->grid, CELL_EMPTY, sizeof(world->grid));
 
@@ -87,11 +84,10 @@ static void grid_rebuild(game_world_t *world)
  * @brief 检查坐标是否与任何蛇身碰撞
  * @return 碰撞的蛇指针，无碰撞返回NULL
  */
-static snake_t* check_collision_with_snakes(game_world_t *world, point_t pos,
-                                             snake_t *self)
-{
+static snake_t* check_collision_with_snakes(game_world_t* world, point_t pos,
+    snake_t* self) {
     for (int i = 0; i < world->snake_count; i++) {
-        snake_t *s = &world->snakes[i];
+        snake_t* s = &world->snakes[i];
         if (!s->alive) continue;
 
         uint16_t idx = s->tail;
@@ -115,18 +111,16 @@ static snake_t* check_collision_with_snakes(game_world_t *world, point_t pos,
 /**
  * @brief 判断方向是否会导致180度反转
  */
-static bool is_opposite_direction(direction_t current, direction_t new_dir)
-{
-    return ((current == DIR_UP    && new_dir == DIR_DOWN)  ||
-            (current == DIR_DOWN  && new_dir == DIR_UP)    ||
-            (current == DIR_LEFT  && new_dir == DIR_RIGHT) ||
-            (current == DIR_RIGHT && new_dir == DIR_LEFT));
+static bool is_opposite_direction(direction_t current, direction_t new_dir) {
+    return ((current == DIR_UP && new_dir == DIR_DOWN) ||
+        (current == DIR_DOWN && new_dir == DIR_UP) ||
+        (current == DIR_LEFT && new_dir == DIR_RIGHT) ||
+        (current == DIR_RIGHT && new_dir == DIR_LEFT));
 }
 
 /* ==================== 公开API实现 ==================== */
 
-void game_init(game_world_t *world)
-{
+void game_init(game_world_t* world) {
     memset(world, 0, sizeof(*world));
     memset(world->grid, CELL_EMPTY, sizeof(world->grid));
     world->phase = GAME_STATE_IDLE;
@@ -136,13 +130,12 @@ void game_init(game_world_t *world)
     world->countdown_ticks = 3;  /* 3秒倒计时 */
 }
 
-bool game_spawn_snake(game_world_t *world, uint8_t player_id)
-{
+bool game_spawn_snake(game_world_t* world, uint8_t player_id) {
     if (player_id >= MAX_PLAYERS || world->snake_count >= MAX_PLAYERS) {
         return false;
     }
 
-    snake_t *snake = &world->snakes[player_id];
+    snake_t* snake = &world->snakes[player_id];
     memset(snake, 0, sizeof(*snake));
 
     /* 每个玩家在不同角落出生 */
@@ -165,7 +158,7 @@ bool game_spawn_snake(game_world_t *world, uint8_t player_id)
     /* 检查出生点是否被占用 */
     for (int i = 0; i < SNAKE_INIT_LENGTH; i++) {
         int32_t x = start.x + (dir == DIR_LEFT ? i : (dir == DIR_RIGHT ? -i : 0));
-        int32_t y = start.y + (dir == DIR_UP   ? i : (dir == DIR_DOWN  ? -i : 0));
+        int32_t y = start.y + (dir == DIR_UP ? i : (dir == DIR_DOWN ? -i : 0));
         if (x < 0 || x >= GRID_WIDTH || y < 0 || y >= GRID_HEIGHT) continue;
         if (world->grid[x][y] != CELL_EMPTY) {
             return false;  /* 出生点被占用 */
@@ -184,14 +177,16 @@ bool game_spawn_snake(game_world_t *world, uint8_t player_id)
 
     /* 在当前方向的反方向上初始化蛇身 */
     int32_t dx = (dir == DIR_LEFT) ? 1 : (dir == DIR_RIGHT ? -1 : 0);
-    int32_t dy = (dir == DIR_UP)   ? 1 : (dir == DIR_DOWN  ? -1 : 0);
+    int32_t dy = (dir == DIR_UP) ? 1 : (dir == DIR_DOWN ? -1 : 0);
 
+    /* 环形缓冲约定: body[0]=尾部(最老段), body[length-1]=头部(最新段=head-1)
+     * 蛇头在start处, 身体沿反方向延伸, 故 body[i] = start + 反方向*(length-1-i) */
     for (int i = 0; i < SNAKE_INIT_LENGTH; i++) {
-        snake->body[i].x = start.x + dx * i;
-        snake->body[i].y = start.y + dy * i;
+        snake->body[i].x = start.x + dx * (SNAKE_INIT_LENGTH - 1 - i);
+        snake->body[i].y = start.y + dy * (SNAKE_INIT_LENGTH - 1 - i);
     }
     /* head指向下一个写入位置（即当前头部位置+1），tail指向最老段 */
-    /* 初始化: 身体占用[0, 1, 2], head=3(下一个写入), tail=0(最老段) */
+    /* 初始化: body[0]=尾, body[2]=头, head=3(下一个写入), tail=0(最老段) */
     snake->head = SNAKE_INIT_LENGTH;     /* 下一个写入位置 = 3 */
     snake->tail = 0;                     /* 最老段（蛇尾）在索引0 */
 
@@ -201,8 +196,7 @@ bool game_spawn_snake(game_world_t *world, uint8_t player_id)
     return true;
 }
 
-void game_set_direction(snake_t *snake, direction_t new_dir)
-{
+void game_set_direction(snake_t* snake, direction_t new_dir) {
     if (new_dir >= DIR_NONE) return;
     if (!snake->alive) return;
 
@@ -212,15 +206,14 @@ void game_set_direction(snake_t *snake, direction_t new_dir)
     snake->next_dir = new_dir;
 }
 
-void game_tick(game_world_t *world)
-{
+void game_tick(game_world_t* world) {
     if (world->phase != GAME_STATE_PLAYING) return;
 
     world->tick_count++;
 
     /* 移动每条活跃蛇 */
     for (int i = 0; i < world->snake_count; i++) {
-        snake_t *snake = &world->snakes[i];
+        snake_t* snake = &world->snakes[i];
         if (!snake->alive) continue;
 
         /* 应用缓冲方向 */
@@ -229,19 +222,19 @@ void game_tick(game_world_t *world)
         /* 计算新头部位置 */
         point_t new_head = game_get_snake_head(snake);
         switch (snake->dir) {
-            case DIR_UP:    new_head.y--; break;
-            case DIR_DOWN:  new_head.y++; break;
-            case DIR_LEFT:  new_head.x--; break;
-            case DIR_RIGHT: new_head.x++; break;
-            default: break;
+        case DIR_UP:    new_head.y--; break;
+        case DIR_DOWN:  new_head.y++; break;
+        case DIR_LEFT:  new_head.x--; break;
+        case DIR_RIGHT: new_head.x++; break;
+        default: break;
         }
 
         /* 墙壁碰撞检测 */
         bool hit_wall = (new_head.x < 0 || new_head.x >= GRID_WIDTH ||
-                         new_head.y < 0 || new_head.y >= GRID_HEIGHT);
+            new_head.y < 0 || new_head.y >= GRID_HEIGHT);
 
         /* 蛇身碰撞检测 */
-        snake_t *hit_snake = NULL;
+        snake_t* hit_snake = NULL;
         if (!hit_wall) {
             hit_snake = check_collision_with_snakes(world, new_head, snake);
         }
@@ -255,7 +248,7 @@ void game_tick(game_world_t *world)
 
         /* 吃食物判断 */
         bool ate_food = (new_head.x == world->food.x &&
-                         new_head.y == world->food.y);
+            new_head.y == world->food.y);
 
         /* 环形缓冲区：写入新头部 */
         uint16_t new_head_idx = snake->head;
@@ -295,8 +288,7 @@ void game_tick(game_world_t *world)
     grid_rebuild(world);
 }
 
-void game_spawn_food(game_world_t *world)
-{
+void game_spawn_food(game_world_t* world) {
     /* 收集所有空格子 */
     point_t empty_cells[GRID_WIDTH * GRID_HEIGHT];
     int empty_count = 0;
@@ -323,29 +315,25 @@ void game_spawn_food(game_world_t *world)
     world->grid[world->food.x][world->food.y] = CELL_FOOD;
 }
 
-cell_type_t game_get_cell(const game_world_t *world, int32_t x, int32_t y)
-{
+cell_type_t game_get_cell(const game_world_t* world, int32_t x, int32_t y) {
     if (x < 0 || x >= GRID_WIDTH || y < 0 || y >= GRID_HEIGHT) {
         return CELL_WALL;
     }
     return (cell_type_t)world->grid[x][y];
 }
 
-point_t game_get_snake_head(const snake_t *snake)
-{
+point_t game_get_snake_head(const snake_t* snake) {
     /* head指向下一个写入位置，所以头部在head-1 */
     uint16_t head_idx = (snake->head == 0) ?
-                        (SNAKE_MAX_LENGTH - 1) : (snake->head - 1);
+        (SNAKE_MAX_LENGTH - 1) : (snake->head - 1);
     return snake->body[head_idx];
 }
 
-uint32_t game_get_score(const snake_t *snake)
-{
+uint32_t game_get_score(const snake_t* snake) {
     return snake->score;
 }
 
-int game_alive_snake_count(const game_world_t *world)
-{
+int game_alive_snake_count(const game_world_t* world) {
     int count = 0;
     for (int i = 0; i < world->snake_count; i++) {
         if (world->snakes[i].alive) count++;
@@ -353,7 +341,6 @@ int game_alive_snake_count(const game_world_t *world)
     return count;
 }
 
-void game_rebuild_grid(game_world_t *world)
-{
+void game_rebuild_grid(game_world_t* world) {
     grid_rebuild(world);
 }

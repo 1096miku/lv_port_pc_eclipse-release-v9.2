@@ -17,10 +17,9 @@
 #include <stdlib.h>
 #include <time.h>
 
-/* ==================== CRC32 ==================== */
+ /* ==================== CRC32 ==================== */
 
-static uint32_t crc32_compute(const uint8_t *data, size_t len)
-{
+static uint32_t crc32_compute(const uint8_t* data, size_t len) {
     static const uint32_t table[256] = {
         0x00000000,0x77073096,0xEE0E612C,0x990951BA,0x076DC419,0x706AF48F,
         0xE963A535,0x9E6495A3,0x0EDB8832,0x79DCB8A4,0xE0D5E91E,0x97D2D988,
@@ -73,8 +72,7 @@ static uint32_t crc32_compute(const uint8_t *data, size_t len)
     return crc ^ 0xFFFFFFFF;
 }
 
-static bool crc32_verify(FILE *f)
-{
+static bool crc32_verify(FILE* f) {
     long pos = ftell(f);
     fseek(f, 0, SEEK_END);
     long file_size = ftell(f);
@@ -82,7 +80,7 @@ static bool crc32_verify(FILE *f)
 
     if (file_size < 4) { fseek(f, pos, SEEK_SET); return false; }
 
-    uint8_t *buf = (uint8_t *)malloc((size_t)(file_size - 4));
+    uint8_t* buf = (uint8_t*)malloc((size_t)(file_size - 4));
     if (!buf) { fseek(f, pos, SEEK_SET); return false; }
 
     if (fread(buf, 1, (size_t)(file_size - 4), f) != (size_t)(file_size - 4)) {
@@ -105,11 +103,10 @@ static bool crc32_verify(FILE *f)
  * @param f        已打开的文件
  * @param data_size 有效数据的字节数（不含旧CRC）
  */
-static bool crc32_overwrite_tail_crc(FILE *f, long data_size)
-{
+static bool crc32_overwrite_tail_crc(FILE* f, long data_size) {
     if (data_size <= 0) return false;
 
-    uint8_t *buf = (uint8_t *)malloc((size_t)data_size);
+    uint8_t* buf = (uint8_t*)malloc((size_t)data_size);
     if (!buf) return false;
 
     fseek(f, 0, SEEK_SET);
@@ -127,19 +124,17 @@ static bool crc32_overwrite_tail_crc(FILE *f, long data_size)
 
 /* ==================== 文件路径 ==================== */
 
-static void get_file_path(const char *filename, char *out, size_t out_size)
-{
+static void get_file_path(const char* filename, char* out, size_t out_size) {
     snprintf(out, out_size, "%s", filename);
 }
 
 /* ==================== 账户文件 ==================== */
 
-bool file_accounts_init(void)
-{
+bool file_accounts_init(void) {
     char path[256];
     get_file_path(FILE_ACCOUNTS_FILENAME, path, sizeof(path));
 
-    FILE *f = fopen(path, "rb+");
+    FILE* f = fopen(path, "rb+");
     if (f != NULL) {
         bool valid = crc32_verify(f);
         fclose(f);
@@ -153,7 +148,7 @@ bool file_accounts_init(void)
     memset(&header, 0, sizeof(header));
     header.magic[0] = 0x41;
     header.magic[1] = 0x43;
-    header.version  = 1;
+    header.version = 1;
     header.record_count = 0;
     header.next_user_id = 1;
 
@@ -163,12 +158,11 @@ bool file_accounts_init(void)
     return ok;
 }
 
-bool file_account_exists(const char *username)
-{
+bool file_account_exists(const char* username) {
     char path[256];
     get_file_path(FILE_ACCOUNTS_FILENAME, path, sizeof(path));
 
-    FILE *f = fopen(path, "rb");
+    FILE* f = fopen(path, "rb");
     if (!f) return false;
     if (!crc32_verify(f)) { fclose(f); return false; }
 
@@ -185,14 +179,13 @@ bool file_account_exists(const char *username)
     return false;
 }
 
-bool file_account_register(const char *username, const char *password)
-{
+bool file_account_register(const char* username, const char* password) {
     if (file_account_exists(username)) return false;
 
     char path[256];
     get_file_path(FILE_ACCOUNTS_FILENAME, path, sizeof(path));
 
-    FILE *f = fopen(path, "rb+");
+    FILE* f = fopen(path, "rb+");
     if (!f) {
         if (!file_accounts_init()) return false;
         f = fopen(path, "rb+");
@@ -208,7 +201,7 @@ bool file_account_register(const char *username, const char *password)
     memset(&rec, 0, sizeof(rec));
     strncpy(rec.username, username, sizeof(rec.username) - 1);
     strncpy(rec.password, password, sizeof(rec.password) - 1);
-    rec.user_id    = header.next_user_id++;
+    rec.user_id = header.next_user_id++;
     rec.created_at = (uint32_t)time(NULL);
     rec.last_login = rec.created_at;
 
@@ -227,13 +220,12 @@ bool file_account_register(const char *username, const char *password)
     return ok;
 }
 
-bool file_account_login(const char *username, const char *password,
-                        account_record_t *out_record)
-{
+bool file_account_login(const char* username, const char* password,
+    account_record_t* out_record) {
     char path[256];
     get_file_path(FILE_ACCOUNTS_FILENAME, path, sizeof(path));
 
-    FILE *f = fopen(path, "rb+");
+    FILE* f = fopen(path, "rb+");
     if (!f) return false;
     if (!crc32_verify(f)) { fclose(f); return false; }
 
@@ -269,14 +261,13 @@ bool file_account_login(const char *username, const char *password,
     return false;
 }
 
-bool file_account_update_stats(const char *username, uint32_t score, bool is_win)
-{
+bool file_account_update_stats(const char* username, uint32_t score, bool is_win) {
     (void)is_win;
 
     char path[256];
     get_file_path(FILE_ACCOUNTS_FILENAME, path, sizeof(path));
 
-    FILE *f = fopen(path, "rb+");
+    FILE* f = fopen(path, "rb+");
     if (!f) return false;
     if (!crc32_verify(f)) { fclose(f); return false; }
 
@@ -310,12 +301,11 @@ bool file_account_update_stats(const char *username, uint32_t score, bool is_win
     return false;
 }
 
-int file_account_get_ranking(ranking_entry_t *out_entries, int max_entries)
-{
+int file_account_get_ranking(ranking_entry_t* out_entries, int max_entries) {
     char path[256];
     get_file_path(FILE_ACCOUNTS_FILENAME, path, sizeof(path));
 
-    FILE *f = fopen(path, "rb");
+    FILE* f = fopen(path, "rb");
     if (!f) return 0;
     if (!crc32_verify(f)) { fclose(f); return 0; }
 
@@ -326,7 +316,7 @@ int file_account_get_ranking(ranking_entry_t *out_entries, int max_entries)
     int total = (int)header.record_count;
     if (total <= 0) { fclose(f); return 0; }
 
-    account_record_t *all = (account_record_t *)malloc(
+    account_record_t* all = (account_record_t*)malloc(
         (size_t)total * sizeof(account_record_t));
     if (!all) { fclose(f); return 0; }
     fread(all, sizeof(account_record_t), (size_t)total, f);
@@ -338,9 +328,9 @@ int file_account_get_ranking(ranking_entry_t *out_entries, int max_entries)
         strncpy(out_entries[count].username, all[i].username, 31);
         out_entries[count].username[31] = '\0';
         out_entries[count].highest_score = all[i].highest_score;
-        out_entries[count].total_score   = all[i].total_score;
-        out_entries[count].total_games   = all[i].total_games;
-        out_entries[count].last_login    = all[i].last_login;
+        out_entries[count].total_score = all[i].total_score;
+        out_entries[count].total_games = all[i].total_games;
+        out_entries[count].last_login = all[i].last_login;
         count++;
     }
 
@@ -361,12 +351,11 @@ int file_account_get_ranking(ranking_entry_t *out_entries, int max_entries)
 
 /* ==================== 历史记录文件 ==================== */
 
-bool file_history_init(void)
-{
+bool file_history_init(void) {
     char path[256];
     get_file_path(FILE_HISTORY_FILENAME, path, sizeof(path));
 
-    FILE *f = fopen(path, "rb+");
+    FILE* f = fopen(path, "rb+");
     if (f != NULL) {
         bool valid = crc32_verify(f);
         fclose(f);
@@ -388,12 +377,11 @@ bool file_history_init(void)
     return ok;
 }
 
-bool file_history_add(const history_record_t *record)
-{
+bool file_history_add(const history_record_t* record) {
     char path[256];
     get_file_path(FILE_HISTORY_FILENAME, path, sizeof(path));
 
-    FILE *f = fopen(path, "rb+");
+    FILE* f = fopen(path, "rb+");
     if (!f) {
         if (!file_history_init()) return false;
         f = fopen(path, "rb+");
@@ -423,13 +411,12 @@ bool file_history_add(const history_record_t *record)
     return ok;
 }
 
-int file_history_get(const char *username,
-                     history_record_t *out_records, int max_records)
-{
+int file_history_get(const char* username,
+    history_record_t* out_records, int max_records) {
     char path[256];
     get_file_path(FILE_HISTORY_FILENAME, path, sizeof(path));
 
-    FILE *f = fopen(path, "rb");
+    FILE* f = fopen(path, "rb");
     if (!f) return 0;
     if (!crc32_verify(f)) { fclose(f); return 0; }
 
@@ -457,12 +444,11 @@ int file_history_get(const char *username,
     return count;
 }
 
-uint32_t file_history_count(void)
-{
+uint32_t file_history_count(void) {
     char path[256];
     get_file_path(FILE_HISTORY_FILENAME, path, sizeof(path));
 
-    FILE *f = fopen(path, "rb");
+    FILE* f = fopen(path, "rb");
     if (!f) return 0;
     if (!crc32_verify(f)) { fclose(f); return 0; }
 
@@ -475,44 +461,42 @@ uint32_t file_history_count(void)
 
 /* ==================== 配置文件 ==================== */
 
-void file_config_default(app_config_t *cfg)
-{
+void file_config_default(app_config_t* cfg) {
     memset(cfg, 0, sizeof(*cfg));
     strcpy(cfg->server_ip, "127.0.0.1");
-    cfg->server_port      = 8848;
+    cfg->server_port = 8848;
     strcpy(cfg->player_name, "Player");
-    cfg->preferred_color  = 0;
-    cfg->grid_width       = 40;
-    cfg->grid_height      = 30;
+    cfg->preferred_color = 0;
+    cfg->grid_width = 40;
+    cfg->grid_height = 30;
     cfg->tick_interval_ms = 150;
-    cfg->show_grid        = true;
-    cfg->cell_size        = 15;
+    cfg->show_grid = true;
+    cfg->cell_size = 15;
 }
 
-static char *ini_get_value(const char *content, const char *section, const char *key)
-{
+static char* ini_get_value(const char* content, const char* section, const char* key) {
     char section_tag[128];
     snprintf(section_tag, sizeof(section_tag), "[%s]", section);
 
-    const char *sec_start = strstr(content, section_tag);
+    const char* sec_start = strstr(content, section_tag);
     if (!sec_start) return NULL;
 
-    const char *key_pos = sec_start;
+    const char* key_pos = sec_start;
     char key_pattern[128];
     snprintf(key_pattern, sizeof(key_pattern), "\n%s", key);
 
     while ((key_pos = strstr(key_pos, key_pattern)) != NULL) {
-        const char *next_sec = strstr(sec_start + 1, "\n[");
+        const char* next_sec = strstr(sec_start + 1, "\n[");
         if (next_sec && key_pos > next_sec) break;
 
         key_pos += strlen(key_pattern);
         while (*key_pos == ' ' || *key_pos == '=') key_pos++;
 
-        const char *val_end = strchr(key_pos, '\n');
+        const char* val_end = strchr(key_pos, '\n');
         if (!val_end) val_end = key_pos + strlen(key_pos);
 
         size_t len = (size_t)(val_end - key_pos);
-        char *value = (char *)malloc(len + 1);
+        char* value = (char*)malloc(len + 1);
         if (!value) return NULL;
 
         /* trim trailing \r and spaces */
@@ -524,14 +508,13 @@ static char *ini_get_value(const char *content, const char *section, const char 
     return NULL;
 }
 
-bool file_config_load(app_config_t *cfg)
-{
+bool file_config_load(app_config_t* cfg) {
     char path[256];
     get_file_path(FILE_CONFIG_FILENAME, path, sizeof(path));
 
     file_config_default(cfg);
 
-    FILE *f = fopen(path, "r");
+    FILE* f = fopen(path, "r");
     if (!f) return file_config_save(cfg);  /* 创建默认配置 */
 
     fseek(f, 0, SEEK_END);
@@ -540,14 +523,14 @@ bool file_config_load(app_config_t *cfg)
 
     if (size <= 0 || size > 8192) { fclose(f); return file_config_save(cfg); }
 
-    char *content = (char *)malloc((size_t)size + 1);
+    char* content = (char*)malloc((size_t)size + 1);
     if (!content) { fclose(f); return false; }
 
     fread(content, 1, (size_t)size, f);
     content[size] = '\0';
     fclose(f);
 
-    char *val;
+    char* val;
     val = ini_get_value(content, "network", "server_ip");
     if (val) { strncpy(cfg->server_ip, val, 63); free(val); }
     val = ini_get_value(content, "network", "server_port");
@@ -571,20 +554,19 @@ bool file_config_load(app_config_t *cfg)
     return true;
 }
 
-bool file_config_save(const app_config_t *cfg)
-{
+bool file_config_save(const app_config_t* cfg) {
     char path[256];
     get_file_path(FILE_CONFIG_FILENAME, path, sizeof(path));
 
-    FILE *f = fopen(path, "w");
+    FILE* f = fopen(path, "w");
     if (!f) return false;
 
     fprintf(f, "[network]\nserver_ip = %s\nserver_port = %u\n\n", cfg->server_ip, cfg->server_port);
     fprintf(f, "[player]\nplayer_name = %s\npreferred_color = %u\n\n", cfg->player_name, cfg->preferred_color);
     fprintf(f, "[game]\ngrid_width = %u\ngrid_height = %u\ntick_interval_ms = %u\n\n",
-            cfg->grid_width, cfg->grid_height, cfg->tick_interval_ms);
+        cfg->grid_width, cfg->grid_height, cfg->tick_interval_ms);
     fprintf(f, "[render]\nshow_grid = %s\ncell_size = %u\n\n",
-            cfg->show_grid ? "true" : "false", cfg->cell_size);
+        cfg->show_grid ? "true" : "false", cfg->cell_size);
 
     fclose(f);
     return true;

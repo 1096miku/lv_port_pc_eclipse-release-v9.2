@@ -26,6 +26,11 @@ target_include_directories(lvgl PUBLIC ${PROJECT_SOURCE_DIR} ${SDL2_INCLUDE_DIRS
 # 新增自己的代码
 file(GLOB_RECURSE MY_SRC ${PROJECT_SOURCE_DIR}/mycode/*c)
 
+# 排除单元测试 (自带main函数，仅独立编译运行)
+list(FILTER MY_SRC EXCLUDE REGEX ".*/tests/.*")
+# 排除 Linux 专用服务端文件 (epoll/sys/socket.h)，仅通过 snake_server 目标编译
+list(FILTER MY_SRC EXCLUDE REGEX ".*(network_server|server_main)\\.c$")
+
 add_executable(main main.c mouse_cursor_icon.c ${MY_SRC})
 
 target_include_directories(main PRIVATE ${PROJECT_SOURCE_DIR}/mycode)
