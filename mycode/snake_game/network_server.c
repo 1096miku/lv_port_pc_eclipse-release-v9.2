@@ -85,6 +85,18 @@ static int active_client_count(server_t *s)
     return count;
 }
 
+/** 获取房间内人数 (已加入房间的玩家: IN_ROOM及以上状态) */
+static int room_client_count(server_t *s)
+{
+    int count = 0;
+    for (int i = 0; i < NET_MAX_CLIENTS; i++) {
+        if (s->clients[i].active && s->clients[i].state >= SCL_STATE_IN_ROOM) {
+            count++;
+        }
+    }
+    return count;
+}
+
 /* ==================== epoll 操作 ==================== */
 
 /** 将fd添加到epoll (边缘触发) */
@@ -533,6 +545,9 @@ static void start_game(server_t *s)
     s->game_running = true;
     s->last_tick_time = get_time_ms();
 
+    /* ★ 清零准备计数: 本局已开始, 防残留计数影响下一局判定 */
+    s->ready_count = 0;
+
     /* 发送初始状态 */
     broadcast_game_state(s);
 
@@ -801,25 +816,19 @@ void server_run(server_t *s)
             int alive = game_alive_snake_count(&s->world);
             if (alive == 0) {
                 end_game(s);
-
-                /* 检查是否有足够玩家重新开始 (需要≥2人) */
-                int ready = 0;
-                for (int i = 0; i < NET_MAX_CLIENTS; i++) {
-                    if (s->clients[i].active &&
-                        s->clients[i].state == SCL_STATE_READY) {
-                        ready++;
-                    }
-                }
-                if (ready >= 2) {
-                    start_game(s);
-                }
+                /* 重新开局统一由下方"自动开始"逻辑处理
+                   (end_game已清零ready_count, 玩家重新点Ready后自然触发) */
             }
         }
 
-        /* ===== 3. 尝试自动开始游戏 ===== */
-        if (!s->game_running && s->ready_count >= 2) {
-            /* 多人对战需要至少2名玩家 */
-            start_game(s);
+        /* ===== 3. 尝试自动开始游戏 =====
+         * 规则: 房间内所有玩家都必须Ready才能开始 (≥2人),
+         * 否则第三个玩家永远无法加入进行中的游戏 */
+        if (!s->game_running) {
+            int room = room_client_count(s);
+            if (s->ready_count >= 2 && s->ready_count >= room) {
+                start_game(s);
+            }
         }
 
         /* ===== 4. 心跳超时检查 ===== */
