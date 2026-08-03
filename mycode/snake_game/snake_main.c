@@ -171,8 +171,23 @@ static void handle_network_message(const net_message_t *msg)
     case MSG_GAME_STATE: {
         game_world_t new_world;
         if (net_deserialize_game_state(msg->data, msg->payload_len, &new_world)) {
-            /* 全量状态到达 → 强制全量重绘 */
             g_world = new_world;
+
+            /* 检查游戏结束 (服务端 end_game 广播的最终状态) */
+            if (g_world.phase == GAME_STATE_GAME_OVER) {
+                g_my_dead = true;  /* 触发结算界面 */
+            } else {
+                /* 检查自己的蛇是否死亡 (服务端tick内死亡只更新world, 无SNAKE_DEATH消息) */
+                for (int i = 0; i < g_world.snake_count; i++) {
+                    if (g_world.snakes[i].player_id == g_my_player_id &&
+                        !g_world.snakes[i].alive) {
+                        g_my_dead = true;
+                        break;
+                    }
+                }
+            }
+
+            /* 全量状态到达 → 强制全量重绘 */
             render_force_full_redraw(&g_renderer);
 
             /* 更新HUD */

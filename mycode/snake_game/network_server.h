@@ -32,9 +32,10 @@ extern "C" {
 
 typedef enum {
     SCL_STATE_CONNECTED  = 0,  /* 刚连接，尚未登录 */
-    SCL_STATE_LOGGED_IN  = 1,  /* 已登录，在房间里 */
-    SCL_STATE_READY      = 2,  /* 已准备 (等待游戏开始) */
-    SCL_STATE_PLAYING    = 3,  /* 游戏中 */
+    SCL_STATE_LOGGED_IN  = 1,  /* 已登录，尚未加入房间 */
+    SCL_STATE_IN_ROOM    = 2,  /* 已加入房间，未准备 */
+    SCL_STATE_READY      = 3,  /* 已准备 (等待游戏开始) */
+    SCL_STATE_PLAYING    = 4,  /* 游戏中 */
 } server_client_state_t;
 
 /* ==================== 服务端单个客户端记录 ==================== */

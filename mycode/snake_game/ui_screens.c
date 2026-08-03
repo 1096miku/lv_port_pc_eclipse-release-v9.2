@@ -542,7 +542,12 @@ static void gameover_restart_cb(lv_event_t *e)
     (void)e;
     screen_cleanup(g_game_over_screen);
     g_game_over_screen = NULL;
-    ui_show_game(g_logged_in_user);
+    if (g_mp_in_game) {
+        /* 多人模式: 回到联机大厅重新加入对战 */
+        ui_show_multiplayer_lobby(g_logged_in_user);
+    } else {
+        ui_show_game(g_logged_in_user);
+    }
 }
 
 static void gameover_lobby_cb(lv_event_t *e)
@@ -633,6 +638,21 @@ static void mp_update_ui(void);
 static void mp_start_game_deferred(lv_timer_t *t);
 
 /**
+ * @brief 发送注册请求 (幂等: 账号已存在时服务端返回失败, 仍继续登录)
+ */
+static void mp_send_register(void)
+{
+    msg_register_req_t req;
+    memset(&req, 0, sizeof(req));
+    strncpy(req.username, g_logged_in_user, 31);
+    strncpy(req.password, g_logged_in_pass, 31);
+
+    net_message_t msg;
+    net_msg_build(&msg, MSG_REGISTER_REQ, &req, sizeof(req));
+    client_send(&g_net_client, &msg);
+}
+
+/**
  * @brief 发送登录请求
  */
 static void mp_send_login(void)
@@ -681,6 +701,12 @@ static void mp_send_ready(void)
 static void mp_process_network_message(const net_message_t *msg)
 {
     switch (msg->type) {
+
+    /* 注册响应: 无论成功/已存在都继续登录 */
+    case MSG_REGISTER_RESP: {
+        mp_send_login();
+        break;
+    }
 
     /* 登录响应 */
     case MSG_LOGIN_RESP: {
@@ -819,9 +845,9 @@ static void mp_poll_cb(lv_timer_t *t)
     /* 检查连接状态变化 */
     client_state_t state = client_get_state(&g_net_client);
     if (state == CLIENT_CONNECTED && !g_mp_connected) {
-        /* 连接已建立，但还没登录 → 发送登录请求 */
+        /* 连接已建立 → 先注册(幂等)再登录, 保证本地注册的账号也能联机 */
         lv_label_set_text(g_mp_status_label, "Connected! Logging in...");
-        mp_send_login();
+        mp_send_register();
         g_mp_connected = true;  /* 防止重复发送 */
     } else if (state == CLIENT_DISCONNECTED && g_mp_connected) {
         /* 断线 */

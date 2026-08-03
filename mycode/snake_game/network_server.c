@@ -210,7 +210,7 @@ static void broadcast_except(server_t *s, const net_message_t *msg, int except_i
     for (int i = 0; i < NET_MAX_CLIENTS; i++) {
         if (i == except_idx) continue;
         if (s->clients[i].active && s->clients[i].fd >= 0 &&
-            s->clients[i].state >= SCL_STATE_READY) {
+            s->clients[i].state >= SCL_STATE_IN_ROOM) {
             send_to_client(s->clients[i].fd, msg);
         }
     }
@@ -342,22 +342,24 @@ static void handle_message(server_t *s, int idx, const net_message_t *msg)
     case MSG_JOIN_REQ: {
         if (cli->state < SCL_STATE_LOGGED_IN) break;
 
-        cli->state = SCL_STATE_READY;
+        /* 加入房间但未准备 (需显式发MSG_READY才计入ready_count) */
+        cli->state = SCL_STATE_IN_ROOM;
         cli->player_id = (uint8_t)idx;
-        s->ready_count++;
 
-        /* 通知新玩家: 当前房间状态 (仅统计已加入的玩家) */
+        /* 通知新玩家: 当前房间状态 (统计已加入的玩家) */
         msg_join_resp_t resp;
         memset(&resp, 0, sizeof(resp));
         resp.success = 1;
         resp.assigned_id = cli->player_id;
-        resp.player_count = (uint8_t)s->ready_count;
+        uint8_t room_count = 0;
         for (int i = 0; i < NET_MAX_CLIENTS; i++) {
-            if (s->clients[i].active && s->clients[i].state >= SCL_STATE_READY) {
+            if (s->clients[i].active && s->clients[i].state >= SCL_STATE_IN_ROOM) {
                 snprintf(resp.usernames[i], sizeof(resp.usernames[i]),
                          "%s", s->clients[i].username);
+                room_count++;
             }
         }
+        resp.player_count = room_count;
 
         net_message_t out;
         net_msg_build(&out, MSG_JOIN_RESP, &resp, sizeof(resp));
@@ -384,11 +386,11 @@ static void handle_message(server_t *s, int idx, const net_message_t *msg)
         if (msg->payload_len < sizeof(msg_ready_t)) break;
         const msg_ready_t *req = (const msg_ready_t *)msg->data;
 
-        if (req->ready && cli->state == SCL_STATE_LOGGED_IN) {
+        if (req->ready && cli->state == SCL_STATE_IN_ROOM) {
             cli->state = SCL_STATE_READY;
             s->ready_count++;
         } else if (!req->ready && cli->state == SCL_STATE_READY) {
-            cli->state = SCL_STATE_LOGGED_IN;
+            cli->state = SCL_STATE_IN_ROOM;
             s->ready_count--;
         }
 
@@ -788,9 +790,9 @@ void server_run(server_t *s)
 
             s->last_tick_time = now;
 
-            /* 检查游戏结束 */
+            /* 检查游戏结束: 所有蛇都死亡才结束 (最后一条蛇存活时游戏继续) */
             int alive = game_alive_snake_count(&s->world);
-            if (alive <= 1) {
+            if (alive == 0) {
                 end_game(s);
 
                 /* 检查是否有足够玩家重新开始 (需要≥2人) */
