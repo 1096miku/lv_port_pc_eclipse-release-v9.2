@@ -26,6 +26,8 @@ static lv_obj_t *g_ranking_screen   = NULL;
 static lv_obj_t *g_mp_screen        = NULL;  /* 联机大厅 */
 
 static char g_logged_in_user[32] = "";
+static char g_logged_in_pass[32] = "";  /* 本地登录密码 (联机登录使用) */
+static bool g_mp_in_game        = false; /* 游戏画面中: mp_poll_cb暂停消费队列 */
 static uint32_t g_final_score = 0;
 static uint32_t g_final_length = 0;
 
@@ -155,6 +157,7 @@ static void login_do_login(void)
 
     if (file_account_login(username, password, NULL)) {
         strncpy(g_logged_in_user, username, sizeof(g_logged_in_user) - 1);
+        strncpy(g_logged_in_pass, password, sizeof(g_logged_in_pass) - 1);
         screen_cleanup(g_login_screen);
         g_login_screen = NULL;
         ui_show_lobby(username);
@@ -637,7 +640,8 @@ static void mp_send_login(void)
     msg_login_req_t req;
     memset(&req, 0, sizeof(req));
     strncpy(req.username, g_logged_in_user, 31);
-    strncpy(req.password, g_logged_in_user, 31);  /* 密码: 本地已登录，用用户名占位 */
+    /* 发送真实密码 (本地登录时已保存) */
+    strncpy(req.password, g_logged_in_pass, 31);
 
     net_message_t msg;
     net_msg_build(&msg, MSG_LOGIN_REQ, &req, sizeof(req));
@@ -763,6 +767,7 @@ static void mp_process_network_message(const net_message_t *msg)
 static void mp_start_game_deferred(lv_timer_t *t)
 {
     (void)t;
+    g_mp_in_game = true;  /* 进入游戏画面, 暂停大厅轮询 */
     screen_cleanup(g_mp_screen);
     g_mp_screen = NULL;
 
@@ -808,6 +813,9 @@ static void mp_poll_cb(lv_timer_t *t)
 
     if (!g_net_initialized) return;
 
+    /* 游戏画面中: 消息队列由 snake_main 消费 (GAME_STATE等), 这里暂停 */
+    if (g_mp_in_game) return;
+
     /* 检查连接状态变化 */
     client_state_t state = client_get_state(&g_net_client);
     if (state == CLIENT_CONNECTED && !g_mp_connected) {
@@ -839,6 +847,12 @@ static void mp_connect_cb(lv_event_t *e)
     if (strlen(ip) == 0) {
         lv_label_set_text(g_mp_status_label, "Please enter server IP");
         return;
+    }
+
+    /* 已有连接时 (登录失败/断线后重连), 先彻底断开旧连接 */
+    if (client_is_connected(&g_net_client)) {
+        client_disconnect(&g_net_client);
+        g_mp_connected = false;
     }
 
     /* 读取配置获取端口 */
@@ -978,6 +992,7 @@ void ui_show_multiplayer_lobby(const char *username)
 {
     (void)username;
     if (!g_mp_screen) ui_create_mp_screen();
+    g_mp_in_game = false;  /* 回到大厅, 恢复轮询消费队列 */
     set_active_screen(g_mp_screen);
 }
 

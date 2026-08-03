@@ -793,7 +793,7 @@ void server_run(server_t *s)
             if (alive <= 1) {
                 end_game(s);
 
-                /* 检查是否有足够玩家重新开始 */
+                /* 检查是否有足够玩家重新开始 (需要≥2人) */
                 int ready = 0;
                 for (int i = 0; i < NET_MAX_CLIENTS; i++) {
                     if (s->clients[i].active &&
@@ -801,18 +801,16 @@ void server_run(server_t *s)
                         ready++;
                     }
                 }
-                if (ready >= 1) {
+                if (ready >= 2) {
                     start_game(s);
                 }
             }
         }
 
         /* ===== 3. 尝试自动开始游戏 ===== */
-        if (!s->game_running && s->ready_count >= 1) {
-            /* 至少1个玩家准备好了就可以开始 (多人需要≥2) */
-            if (s->ready_count >= 2 || s->ready_count == active_client_count(s)) {
-                start_game(s);
-            }
+        if (!s->game_running && s->ready_count >= 2) {
+            /* 多人对战需要至少2名玩家 */
+            start_game(s);
         }
 
         /* ===== 4. 心跳超时检查 ===== */
