@@ -277,10 +277,10 @@ void game_tick(game_world_t* world) {
         snake->head = (snake->head + 1) % SNAKE_MAX_LENGTH;
     }
 
-    /* 检查是否所有蛇都死了 */
-    if (game_alive_snake_count(world) <= 1 && world->snake_count > 1) {
-        world->phase = GAME_STATE_GAME_OVER;
-    } else if (game_alive_snake_count(world) == 0) {
+    /* 检查是否所有蛇都死了 (与主循环end_game判定一致: 全部死亡才结束)
+     * 注意: 若单蛇死亡就置GAME_OVER, game_tick会提前return,
+     * 导致剩余活蛇被冻住、游戏僵死 */
+    if (game_alive_snake_count(world) == 0 && world->snake_count > 0) {
         world->phase = GAME_STATE_GAME_OVER;
     }
 

@@ -548,10 +548,10 @@ static void end_game(server_t *s)
     s->game_running = false;
     s->ready_count = 0;
 
-    /* 所有玩家退回已登录状态 */
+    /* 所有玩家退回房间状态 (保持连接, 重新点Ready即可开局) */
     for (int i = 0; i < NET_MAX_CLIENTS; i++) {
         if (s->clients[i].active && s->clients[i].state == SCL_STATE_PLAYING) {
-            s->clients[i].state = SCL_STATE_LOGGED_IN;
+            s->clients[i].state = SCL_STATE_IN_ROOM;
         }
     }
 }
