@@ -346,6 +346,8 @@ cd build && cmake --build . --target main    # 默认 BUILD_LINUX_FB=OFF, 路径
 
 ### 7.2 交叉编译 (WSL)
 
+**方式 A — CMake (推荐, 需 WSL 安装 cmake):**
+
 ```bash
 cd /mnt/d/AAA_Game_XueXiBan/download/softwares/LVGL_9.2/lv_port_pc_eclipse-release-v9.2
 mkdir -p build_arm && cd build_arm
@@ -353,6 +355,34 @@ cmake .. -DCMAKE_TOOLCHAIN_FILE=../cmake/arm-linux.toolchain.cmake -DBUILD_LINUX
 make -j4
 file ../bin/main    # 应输出 "ELF 32-bit LSB executable, ARM"
 ```
+
+**方式 B — 手动编译 (已验证, 无 cmake 环境可用):**
+
+```bash
+export PATH=/usr/local/arm/5.4.0/usr/bin:$PATH
+cd /mnt/d/AAA_Game_XueXiBan/download/softwares/LVGL_9.2/lv_port_pc_eclipse-release-v9.2
+FLAGS="-O2 -w -DLV_CONF_INCLUDE_SIMPLE -Imycode/snake_game/linux_fb -I. -Imycode -Imycode/snake_game -Ilvgl"
+mkdir -p build_arm/obj && rm -f build_arm/obj/*.o
+N=0
+# 1) C 源码 (LVGL + 游戏代码 + linux_fb)
+for f in $(find lvgl/src -name "*.c") mycode/snake_game/linux_fb/main_fb.c \
+         mycode/snake_game/linux_fb/touch_driver.c \
+         $(find mycode/snake_game -maxdepth 1 -name "*.c" ! -name "network_server.c" ! -name "server_main.c"); do
+  arm-linux-gcc -c $FLAGS "$f" -o "build_arm/obj/o$N.o" && N=$((N+1))
+done
+# 2) C++ 源码 (thorvg 矢量渲染库, ★必须 -std=c++14)
+for f in $(find lvgl/src/libs/thorvg -name "*.cpp"); do
+  arm-linux-g++ -c $FLAGS -std=c++14 -fpermissive "$f" -o "build_arm/obj/o$N.o" && N=$((N+1))
+done
+# 3) 链接 (★用 g++ 链接, 否则 thorvg 的 C++ 符号缺失)
+arm-linux-g++ build_arm/obj/*.o -o bin/main_fb -lm -lpthread
+file bin/main_fb   # ELF 32-bit LSB executable, ARM
+```
+
+> 已验证: 367 个目标文件 (321 C + 46 C++) 链接成功。
+> ⚠️ 三个关键点: thorvg 必须 `-std=c++14` (GCC 5.4 默认 C++98 会报
+> `unique_ptr` 未定义); 链接必须用 `arm-linux-g++` (C++ 运行时); 源码在
+> /mnt/d (Windows 挂载盘) 编译较慢 (~8 分钟), 可拷到 WSL 本地加速。
 
 ### 7.3 板上验证清单 (用户执行)
 
@@ -411,13 +441,17 @@ echo '/root/snake/main /dev/input/event1 &' >> /etc/rc.local
 ## 9. 风险与注意事项
 
 1. **色深**: 6818 常见屏为 32bpp (XRGB8888) 或 16bpp (RGB565)。LV_COLOR_DEPTH=32 时若屏 16bpp 会花屏 → 改 linux_fb/lv_conf.h 的 `LV_COLOR_DEPTH 16` (同时确认 lv_linux_fbdev 的颜色格式匹配)
-2. **GCC 5.4.0 较老**: LVGL 9.2 要求 C99 编译; 若出现语法报错, 检查是否有 C11 特性在 lvgl 源码中 (lv_conf 可关掉相关特性)。实测为准
+2. **GCC 5.4.0 较老 (实测)**:
+   - LVGL C 源码: C99 编译通过 ✓ (321 个文件无错误)
+   - thorvg C++ 源码: **必须 `-std=c++14`** (默认 C++98 报 `unique_ptr` 未定义; C++11 报 aggregate init 错误)
+   - 链接必须用 `arm-linux-g++` (thorvg 需要 C++ 运行时)
 3. **触摸协议**: 6818 电容屏一般是 ABS_MT 多点协议 (单指时同单点协议); touch_driver 同时兼容两种解析
-4. **软键盘遮挡**: 登录/注册输入框在屏幕上部, 键盘在底部, 互不重叠
+4. **软键盘遮挡**: 登录/注册输入框在屏幕上部, 键盘在底部, 互不重叠; 键盘默认隐藏, 点 Textarea 弹出
 5. **file_io 相对路径**: 板上 `cd` 到含 config.ini 的目录运行; 否则文件找不到
 6. **LVGL 内存**: 1MB 池在 800×480 软渲染下足够 (PC 同配置已验证)
 7. **性能**: 八核 A53 软渲染 800×480 + 30FPS 无压力, 无需优化
 8. **lv_conf.h 双份漂移**: linux_fb/lv_conf.h 是主配置的固定快照, 改动主配置时需同步 (文档步骤 10 提醒)
+9. **CMake 方式未实测**: WSL 无 cmake, 交叉编译用手动 gcc 命令验证 (方式 B); 若后续安装 cmake 用方式 A, 以实际结果为准
 
 ---
 
