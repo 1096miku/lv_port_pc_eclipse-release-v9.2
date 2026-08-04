@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
     hal_init(800, 480);
 
     /* Run Snake game with full UI flow */
-    lv_obj_t *scr = lv_screen_active();
+    lv_obj_t* scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, LV_PART_MAIN);
 
