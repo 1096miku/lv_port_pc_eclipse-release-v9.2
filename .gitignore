@@ -14,6 +14,6 @@ cmake/
 # 运行时产物 (不提交)
 *.dat
 *.log
-snake_server
+
 /test
 /test.c

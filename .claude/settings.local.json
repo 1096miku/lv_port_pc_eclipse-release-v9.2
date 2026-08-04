@@ -46,7 +46,8 @@
       "Bash(wsl -e bash -lc 'grep -rE \"arm-linux|PATH\" ~/.bashrc ~/.profile /etc/profile 2>/dev/null | grep -iE \"arm|export\" | head -10; ls -d /opt/*arm* /usr/local/*arm* /home/*/*arm* /root/*arm* /opt/FriendlyARM* 2>/dev/null; find /opt /usr/local -maxdepth 3 -name \"*arm-linux*\" -o -maxdepth 3 -name \"arm-none*\" 2>/dev/null | head -10')",
       "Bash(wsl -e bash -lc 'ls /usr/local/arm/5.4.0/usr/bin/ | grep -E \"^arm.*\\(gcc|c\\\\+\\\\+\\)$\" | head; /usr/local/arm/5.4.0/usr/bin/arm-linux-gcc --version 2>/dev/null | head -1')",
       "Read(//mnt/d/AAA_Game_XueXiBan/download/softwares/LVGL_9.2/**)",
-      "Bash(wsl -e bash -lc 'cd /mnt/d/AAA_Game_XueXiBan/download/softwares/LVGL_9.2/lv_port_pc_eclipse-release-v9.2 && rm -rf build_arm && cmake -B build_arm -DCMAKE_TOOLCHAIN_FILE=cmake/arm-linux.toolchain.cmake -DBUILD_LINUX_FB=ON -DCMAKE_BUILD_TYPE=Release 2>&1 | tail -8')"
+      "Bash(wsl -e bash -lc 'cd /mnt/d/AAA_Game_XueXiBan/download/softwares/LVGL_9.2/lv_port_pc_eclipse-release-v9.2 && rm -rf build_arm && cmake -B build_arm -DCMAKE_TOOLCHAIN_FILE=cmake/arm-linux.toolchain.cmake -DBUILD_LINUX_FB=ON -DCMAKE_BUILD_TYPE=Release 2>&1 | tail -8')",
+      "Bash(wsl -e bash -lc 'export PATH=/usr/local/arm/5.4.0/usr/bin:$PATH && cd /mnt/d/AAA_Game_XueXiBan/download/softwares/LVGL_9.2/lv_port_pc_eclipse-release-v9.2 && for f in build_arm/obj/o*.o; do if arm-linux-nm \"$f\" 2>/dev/null | grep -q \"set_active_screen\"; then echo \"FOUND: $f\"; fi; done')"
     ]
   }
 }
